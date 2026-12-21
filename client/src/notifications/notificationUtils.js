@@ -26,7 +26,15 @@ export const EVENT_LABELS = {
   FILE_MANAGER_OPENED: 'File Manager Opened',
   DIRECTORY_NAVIGATED: 'Directory Navigated',
   FILE_PREVIEWED: 'File Previewed',
-  FILE_ACCESS_DENIED: 'File Access Denied'
+  FILE_ACCESS_DENIED: 'File Access Denied',
+  POLICY_MODE_UPDATED: 'Policy Mode Updated',
+  BROKER_REQUEST_APPROVED: 'Broker Request Approved',
+  BROKER_REQUEST_REJECTED: 'Broker Request Rejected',
+  MACHINE_ENROLLED: 'Machine Enrolled',
+  MACHINE_REVOKED: 'Machine Revoked',
+  GIT_ACTION_QUEUED: 'Git Action Queued',
+  GIT_ACTION_EXECUTED: 'Git Action Executed',
+  AI_CHAT_COMPLETED: 'AI Analysis Completed'
 };
 
 export function getEventDescription(event) {

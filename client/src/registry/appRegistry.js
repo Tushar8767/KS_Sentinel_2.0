@@ -14,6 +14,10 @@ import DemoApp from '../apps/DemoApp';
 import WorkspaceManager from '../apps/workspace/WorkspaceManager';
 import ProjectManager from '../apps/projects/ProjectManager';
 import FileManager from '../apps/files/FileManager';
+import PolicyBrokerCenter from '../apps/broker/PolicyBrokerCenter';
+import MachineManager from '../apps/machines/MachineManager';
+import GitCenter from '../apps/git/GitCenter';
+import AICenter from '../apps/ai/AICenter';
 
 export const appRegistry = [
   {
@@ -59,6 +63,50 @@ export const appRegistry = [
     minWidth: 480,
     minHeight: 360,
     description: 'Operational overview and control console for KS Sentinel',
+  },
+  {
+    id: 'broker-policy',
+    name: 'Policy & Broker',
+    icon: '⛨',
+    component: PolicyBrokerCenter,
+    defaultWidth: 860,
+    defaultHeight: 580,
+    minWidth: 500,
+    minHeight: 380,
+    description: 'Policy Engine rules, step-up mode control, and Execution Broker approval queue',
+  },
+  {
+    id: 'machine-manager',
+    name: 'Machines',
+    icon: '◫',
+    component: MachineManager,
+    defaultWidth: 820,
+    defaultHeight: 540,
+    minWidth: 500,
+    minHeight: 360,
+    description: 'Multi-machine agent status, telemetry selector, enrollment, and revocation',
+  },
+  {
+    id: 'git-center',
+    name: 'Git Center',
+    icon: '⎇',
+    component: GitCenter,
+    defaultWidth: 860,
+    defaultHeight: 580,
+    minWidth: 520,
+    minHeight: 380,
+    description: 'Broker-gated host Git status, diffs, logs, branches, commits, and remote sync',
+  },
+  {
+    id: 'ai-center',
+    name: 'AI Center',
+    icon: '✦',
+    component: AICenter,
+    defaultWidth: 840,
+    defaultHeight: 560,
+    minWidth: 500,
+    minHeight: 380,
+    description: 'Gateway-side AI workspace assistant with policy-gated context and Broker proposals',
   },
   {
     id: 'sentinel-home',

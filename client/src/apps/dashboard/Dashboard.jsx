@@ -46,6 +46,10 @@ export default function Dashboard() {
   const [machineInfo, setMachineInfo] = useState(null);
   const [activeWorkspace, setActiveWorkspace] = useState(null);
   const [activeProject, setActiveProject] = useState(null);
+  const [machinesSummary, setMachinesSummary] = useState({ total: 0, online: 0 });
+  const [policySummary, setPolicySummary] = useState({ mode: 'standard', defaultPosture: 'UNKNOWN' });
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [aiStatus, setAiStatus] = useState({ configured: false, provider: 'openai' });
   const [lastChecked, setLastChecked] = useState(null);
   const [events, setEvents] = useState([]);
 
@@ -104,6 +108,46 @@ export default function Dashboard() {
         }
       })
       .catch(() => setActiveProject(null));
+
+    // 5. Phase 4 Operational Summaries (Multi-Machine, Policy/Rakshak UNKNOWN, Broker, AI)
+    apiFetch('/api/machines')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const list = data?.machines || [];
+        setMachinesSummary({
+          total: list.length,
+          online: list.filter((m) => m.connected).length
+        });
+      })
+      .catch(() => {});
+
+    apiFetch('/api/policy/rules')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) {
+          setPolicySummary({
+            mode: data.mode || 'standard',
+            defaultPosture: data.defaultPosture || 'UNKNOWN'
+          });
+        }
+      })
+      .catch(() => {});
+
+    apiFetch('/api/broker/requests?status=PENDING_APPROVAL')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.requests)) {
+          setPendingApprovals(data.requests.length);
+        }
+      })
+      .catch(() => {});
+
+    apiFetch('/api/ai/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setAiStatus(data);
+      })
+      .catch(() => {});
   }, []);
 
   // Subscribe to shared host telemetry store (deduplicated + paused when hidden)
@@ -319,6 +363,58 @@ export default function Dashboard() {
                 : 'Unbound Sub-path'
               : 'Click to Select'}
           </span>
+        </div>
+
+        <div
+          className="dashboard-metric-card"
+          onClick={() => openApp('machine-manager')}
+          style={{ cursor: 'pointer' }}
+          title="Open Multi-Machine Center"
+        >
+          <span className="dashboard-metric-label">Machines</span>
+          <span className="dashboard-metric-value" style={{ color: 'var(--accent-cyan)', fontSize: '14px' }}>
+            {machinesSummary.online} / {machinesSummary.total} ONLINE
+          </span>
+          <span className="dashboard-metric-detail">Multi-Agent Roster</span>
+        </div>
+
+        <div
+          className="dashboard-metric-card"
+          onClick={() => openApp('broker-policy')}
+          style={{ cursor: 'pointer' }}
+          title="Open Policy Engine & Execution Broker"
+        >
+          <span className="dashboard-metric-label">Policy &amp; Broker</span>
+          <span className="dashboard-metric-value" style={{ color: pendingApprovals > 0 ? '#ffbe3b' : 'var(--accent-green)', fontSize: '13px' }}>
+            {policySummary.mode.toUpperCase()} ({pendingApprovals} Pending)
+          </span>
+          <span className="dashboard-metric-detail">Rakshak: {policySummary.defaultPosture} (Deferred)</span>
+        </div>
+
+        <div
+          className="dashboard-metric-card"
+          onClick={() => openApp('git-center')}
+          style={{ cursor: 'pointer' }}
+          title="Open Controlled Git Center"
+        >
+          <span className="dashboard-metric-label">Git Integration</span>
+          <span className="dashboard-metric-value" style={{ color: 'var(--accent-purple)', fontSize: '13px' }}>
+            BROKER GATED
+          </span>
+          <span className="dashboard-metric-detail">Open Git Center</span>
+        </div>
+
+        <div
+          className="dashboard-metric-card"
+          onClick={() => openApp('ai-center')}
+          style={{ cursor: 'pointer' }}
+          title="Open AI Center"
+        >
+          <span className="dashboard-metric-label">AI Center</span>
+          <span className="dashboard-metric-value" style={{ color: aiStatus.configured ? 'var(--accent-green)' : 'var(--text-muted)', fontSize: '13px' }}>
+            {aiStatus.configured ? aiStatus.provider.toUpperCase() : 'UNCONFIGURED'}
+          </span>
+          <span className="dashboard-metric-detail">AI ≠ Authority</span>
         </div>
       </div>
 

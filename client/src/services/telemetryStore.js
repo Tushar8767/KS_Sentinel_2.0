@@ -11,8 +11,11 @@ import { apiFetch } from '../auth/apiClient.js';
 
 const DEFAULT_POLL_INTERVAL_MS = 5000;
 
-async function defaultTelemetryFetcher() {
-  const res = await apiFetch('/api/machine/info');
+async function defaultTelemetryFetcher(agentId = null) {
+  const url = agentId
+    ? `/api/machine/info?agentId=${encodeURIComponent(agentId)}`
+    : '/api/machine/info';
+  const res = await apiFetch(url);
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
@@ -25,6 +28,7 @@ export function createTelemetryStore(options = {}) {
   const doc = options.doc !== undefined ? options.doc : (typeof document !== 'undefined' ? document : null);
   const timeFormatter = options.timeFormatter || (() => new Date().toLocaleTimeString());
 
+  let selectedAgentId = options.agentId ? String(options.agentId) : null;
   let state = {
     data: null,
     isLoading: true,
@@ -63,7 +67,7 @@ export function createTelemetryStore(options = {}) {
 
     inFlight = (async () => {
       try {
-        const data = await fetcher();
+        const data = await fetcher(selectedAgentId);
         state = {
           data,
           isLoading: false,
@@ -153,6 +157,17 @@ export function createTelemetryStore(options = {}) {
     };
   }
 
+  function setAgentId(agentId) {
+    selectedAgentId = agentId ? String(agentId) : null;
+    if (!isHidden() && subscribers.size > 0) {
+      void refresh();
+    }
+  }
+
+  function getAgentId() {
+    return selectedAgentId;
+  }
+
   function getSnapshot() {
     return state;
   }
@@ -160,6 +175,8 @@ export function createTelemetryStore(options = {}) {
   return {
     subscribe,
     refresh,
+    setAgentId,
+    getAgentId,
     getSnapshot
   };
 }
