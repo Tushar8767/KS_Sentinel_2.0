@@ -111,13 +111,20 @@ export default function CommandBar({ isOpen, onClose }) {
 
   return (
     <div className="commandbar-overlay" onClick={onClose}>
-      <div className="commandbar" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="commandbar"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command bar"
+        onClick={(e) => e.stopPropagation()}
+      >
         <form onSubmit={handleSubmit} className="commandbar-form">
-          <span className="commandbar-prompt">›</span>
+          <span className="commandbar-prompt" aria-hidden="true">›</span>
           <input
             ref={inputRef}
             className="commandbar-input"
             type="text"
+            aria-label="Command input"
             value={input}
             onChange={(e) => {
               setInput(e.target.value);

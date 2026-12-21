@@ -8,6 +8,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { telemetryStore } from '../services/telemetryStore';
 
 function formatBytes(bytes) {
   if (!bytes || isNaN(bytes)) return '0 B';
@@ -34,31 +35,22 @@ function formatUptime(seconds) {
 }
 
 export default function SystemOverview() {
-  const [telemetry, setTelemetry] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [lastRefreshed, setLastRefreshed] = useState(null);
-
-  const fetchTelemetry = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      const res = await fetch('/api/machine/info');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setTelemetry(data);
-      setLastRefreshed(new Date().toLocaleTimeString());
-    } catch {
-      setTelemetry({ available: false, message: 'Gateway communication error.' });
-      setLastRefreshed(new Date().toLocaleTimeString());
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const initialSnap = telemetryStore.getSnapshot();
+  const [telemetry, setTelemetry] = useState(initialSnap.data);
+  const [isLoading, setIsLoading] = useState(initialSnap.isLoading);
+  const [lastRefreshed, setLastRefreshed] = useState(initialSnap.lastRefreshed);
 
   useEffect(() => {
-    fetchTelemetry();
-    const interval = setInterval(fetchTelemetry, 5000);
-    return () => clearInterval(interval);
-  }, [fetchTelemetry]);
+    return telemetryStore.subscribe((snap) => {
+      setTelemetry(snap.data);
+      setIsLoading(snap.isLoading);
+      setLastRefreshed(snap.lastRefreshed);
+    });
+  }, []);
+
+  const fetchTelemetry = useCallback(() => {
+    return telemetryStore.refresh();
+  }, []);
 
   const isAvailable = Boolean(telemetry && telemetry.available);
   const machine = telemetry?.machine;

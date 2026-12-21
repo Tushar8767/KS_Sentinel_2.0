@@ -393,3 +393,51 @@
   margin-top: 6px;
 }
 
+.workspace-card:focus-visible,
+.workspace-btn-primary:focus-visible,
+.workspace-btn-secondary:focus-visible,
+.workspace-action-btn-activate:focus-visible,
+.workspace-action-btn-close:focus-visible,
+.workspace-action-btn-delete:focus-visible {
+  outline: 1px solid var(--accent-cyan);
+  outline-offset: -1px;
+}
+
+@media (max-width: 768px) {
+  .workspace-header-banner {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .workspace-content-split {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .workspace-list-column {
+    width: 100%;
+    max-height: 165px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .workspace-detail-column {
+    padding: 12px;
+    overflow-y: visible;
+  }
+
+  .workspace-detail-header {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .workspace-detail-actions {
+    flex-wrap: wrap;
+  }
+
+  .workspace-info-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

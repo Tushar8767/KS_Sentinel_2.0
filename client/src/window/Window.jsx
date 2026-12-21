@@ -6,12 +6,16 @@
  * Window behavior is delegated to the centralized Window Store.
  */
 
-import React, { useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useState, useEffect } from 'react';
+import {
+  TOPBAR_HEIGHT,
+  getViewportDimensions,
+  clampWindowPosition,
+  computeWindowFrame,
+  clampWindowResize
+} from './windowBounds';
 
 const RESIZE_HANDLES = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
-
-const TOPBAR_HEIGHT = 40;
-const DOCK_HEIGHT = 58;
 
 export default function Window({
   windowData,
@@ -26,6 +30,18 @@ export default function Window({
 }) {
   const dragRef = useRef(null);
   const resizeRef = useRef(null);
+  const [viewport, setViewport] = useState(() => getViewportDimensions());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleResize = () => {
+      setViewport(getViewportDimensions());
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const frame = computeWindowFrame(windowData, viewport);
 
   // --- Drag (title bar) ---
   const handleDragPointerDown = useCallback(
@@ -38,11 +54,13 @@ export default function Window({
       dragRef.current = {
         startX: e.clientX,
         startY: e.clientY,
-        startWinX: windowData.x,
-        startWinY: windowData.y,
+        startWinX: frame.left,
+        startWinY: frame.top + TOPBAR_HEIGHT,
+        dragWidth: frame.width,
+        dragHeight: frame.height,
       };
     },
-    [windowData.x, windowData.y, windowData.maximized, onFocus]
+    [frame.left, frame.top, frame.width, frame.height, windowData.maximized, onFocus]
   );
 
   const handleDragPointerMove = useCallback(
@@ -50,18 +68,17 @@ export default function Window({
       if (!dragRef.current) return;
       const dx = e.clientX - dragRef.current.startX;
       const dy = e.clientY - dragRef.current.startY;
-      let newX = dragRef.current.startWinX + dx;
-      let newY = dragRef.current.startWinY + dy;
-
-      // Clamp: keep title bar within viewport bounds
-      newY = Math.max(TOPBAR_HEIGHT, newY);
-      newY = Math.min(window.innerHeight - DOCK_HEIGHT - 36, newY);
-      newX = Math.max(-windowData.width + 120, newX);
-      newX = Math.min(window.innerWidth - 120, newX);
+      const { x: newX, y: newY } = clampWindowPosition(
+        dragRef.current.startWinX + dx,
+        dragRef.current.startWinY + dy,
+        dragRef.current.dragWidth,
+        viewport,
+        dragRef.current.dragHeight
+      );
 
       onMove(newX, newY);
     },
-    [windowData.width, onMove]
+    [viewport, onMove]
   );
 
   const handleDragPointerUp = useCallback((e) => {
@@ -81,13 +98,13 @@ export default function Window({
         direction,
         startX: e.clientX,
         startY: e.clientY,
-        startWinX: windowData.x,
-        startWinY: windowData.y,
-        startWidth: windowData.width,
-        startHeight: windowData.height,
+        startWinX: frame.left,
+        startWinY: frame.top + TOPBAR_HEIGHT,
+        startWidth: frame.width,
+        startHeight: frame.height,
       };
     },
-    [windowData.x, windowData.y, windowData.width, windowData.height, windowData.maximized, onFocus]
+    [frame.left, frame.top, frame.width, frame.height, windowData.maximized, onFocus]
   );
 
   const handleResizePointerMove = useCallback(
@@ -98,32 +115,22 @@ export default function Window({
         startWinX, startWinY, startWidth, startHeight,
       } = resizeRef.current;
 
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-
-      let newX = startWinX;
-      let newY = startWinY;
-      let newW = startWidth;
-      let newH = startHeight;
-
-      if (direction.includes('e')) newW = startWidth + dx;
-      if (direction.includes('w')) { newW = startWidth - dx; newX = startWinX + dx; }
-      if (direction.includes('s')) newH = startHeight + dy;
-      if (direction.includes('n')) { newH = startHeight - dy; newY = startWinY + dy; }
-
-      // Enforce minimums
-      if (newW < windowData.minWidth) {
-        if (direction.includes('w')) newX = startWinX + startWidth - windowData.minWidth;
-        newW = windowData.minWidth;
-      }
-      if (newH < windowData.minHeight) {
-        if (direction.includes('n')) newY = startWinY + startHeight - windowData.minHeight;
-        newH = windowData.minHeight;
-      }
+      const { width: newW, height: newH, x: newX, y: newY } = clampWindowResize({
+        direction,
+        startWinX,
+        startWinY,
+        startWidth,
+        startHeight,
+        dx: e.clientX - startX,
+        dy: e.clientY - startY,
+        minWidth: windowData.minWidth,
+        minHeight: windowData.minHeight,
+        viewport,
+      });
 
       onResize(newW, newH, newX, newY);
     },
-    [windowData.minWidth, windowData.minHeight, onResize]
+    [windowData.minWidth, windowData.minHeight, viewport, onResize]
   );
 
   const handleResizePointerUp = useCallback((e) => {
@@ -132,29 +139,30 @@ export default function Window({
   }, []);
 
   // --- Compute styles ---
-  const desktopH = window.innerHeight - TOPBAR_HEIGHT - DOCK_HEIGHT;
-  const style = windowData.maximized
+  const style = frame.maximized
     ? {
         position: 'absolute',
         left: 0,
         top: 0,
         width: '100%',
-        height: `${desktopH}px`,
+        height: `${frame.desktopH}px`,
         zIndex: windowData.zIndex,
       }
     : {
         position: 'absolute',
-        left: `${windowData.x}px`,
-        top: `${windowData.y - TOPBAR_HEIGHT}px`,
-        width: `${windowData.width}px`,
-        height: `${windowData.height}px`,
+        left: `${frame.left}px`,
+        top: `${frame.top}px`,
+        width: `${frame.width}px`,
+        height: `${frame.height}px`,
         zIndex: windowData.zIndex,
       };
 
   return (
     <div
-      className={`sentinel-window ${isActive ? 'window-focused' : 'window-unfocused'}`}
+      className={`sentinel-window ${isActive ? 'window-focused' : 'window-unfocused'} ${frame.maximized ? 'window-maximized' : ''}`}
       style={style}
+      role="dialog"
+      aria-label={windowData.title}
       onPointerDown={onFocus}
     >
       {/* Title Bar */}
@@ -164,27 +172,33 @@ export default function Window({
         onPointerMove={handleDragPointerMove}
         onPointerUp={handleDragPointerUp}
       >
-        <span className="window-icon">{windowData.icon}</span>
+        <span className="window-icon" aria-hidden="true">{windowData.icon}</span>
         <span className="window-title">{windowData.title}</span>
         <div className="window-controls">
           <button
+            type="button"
             className="window-control-btn window-control-minimize"
             onClick={(e) => { e.stopPropagation(); onMinimize(); }}
             title="Minimize"
+            aria-label={`Minimize ${windowData.title}`}
           >
             ─
           </button>
           <button
+            type="button"
             className="window-control-btn window-control-maximize"
             onClick={(e) => { e.stopPropagation(); onMaximize(); }}
             title={windowData.maximized ? 'Restore' : 'Maximize'}
+            aria-label={`${windowData.maximized ? 'Restore' : 'Maximize'} ${windowData.title}`}
           >
             {windowData.maximized ? '❐' : '□'}
           </button>
           <button
+            type="button"
             className="window-control-btn window-control-close"
             onClick={(e) => { e.stopPropagation(); onClose(); }}
             title="Close"
+            aria-label={`Close ${windowData.title}`}
           >
             ✕
           </button>
@@ -201,6 +215,7 @@ export default function Window({
         RESIZE_HANDLES.map((dir) => (
           <div
             key={dir}
+            aria-hidden="true"
             className={`window-resize-handle window-resize-${dir}`}
             onPointerDown={(e) => handleResizePointerDown(e, dir)}
             onPointerMove={handleResizePointerMove}

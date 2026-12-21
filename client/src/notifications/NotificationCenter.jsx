@@ -8,32 +8,13 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { eventBus } from '../events/eventBus';
+import { getEventDescription } from './notificationUtils';
 
 const MAX_NOTIFICATIONS = 50;
-
-const EVENT_LABELS = {
-  APP_OPENED: 'Application Opened',
-  APP_CLOSED: 'Application Closed',
-  WINDOW_FOCUSED: 'Window Focused',
-  WINDOW_MINIMIZED: 'Window Minimized',
-  WINDOW_RESTORED: 'Window Restored',
-  WINDOW_MAXIMIZED: 'Window Maximized',
-  COMMAND_EXECUTED: 'Command Executed',
-};
 
 function formatTime(ts) {
   const d = new Date(ts);
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
-
-function getEventDescription(event) {
-  const label = EVENT_LABELS[event.type] || event.type;
-  const detail =
-    event.payload?.title ||
-    event.payload?.appId ||
-    event.payload?.command ||
-    '';
-  return detail ? `${label}: ${detail}` : label;
 }
 
 export default function NotificationCenter({ isOpen, onClose }) {
@@ -50,27 +31,46 @@ export default function NotificationCenter({ isOpen, onClose }) {
     return unsubscribe;
   }, []);
 
-  // Close on outside click
+  // Close on outside click (skip the TopBar toggle button so its click cleanly toggles) or Escape
   useEffect(() => {
     if (!isOpen) return;
     const handleClick = (e) => {
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-notification-toggle="true"]')) {
+        return;
+      }
       if (panelRef.current && !panelRef.current.contains(e.target)) {
         onClose();
       }
     };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
     document.addEventListener('pointerdown', handleClick);
-    return () => document.removeEventListener('pointerdown', handleClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="notification-center" ref={panelRef}>
+    <div
+      className="notification-center"
+      ref={panelRef}
+      role="region"
+      aria-label="Event notifications"
+    >
       <div className="notification-header">
         <span>Events</span>
         <button
+          type="button"
           className="notification-clear-btn"
           onClick={() => setNotifications([])}
+          aria-label="Clear notifications"
         >
           Clear
         </button>

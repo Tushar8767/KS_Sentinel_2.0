@@ -95,61 +95,39 @@ export default function TopBar({ onToggleCommandBar }) {
       </div>
 
       {/* Center: System Status, Active Workspace & Active Project */}
-      <div className="topbar-center" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginRight: '4px' }}>
+      <div className="topbar-center">
+        <div className="topbar-status-wrap">
           <span className="topbar-status-dot" />
           <span className="topbar-status-text">SYSTEM READY</span>
         </div>
 
         <button
+          type="button"
+          className="topbar-pill-btn topbar-pill-workspace"
           onClick={() => openApp('workspace-manager')}
-          style={{
-            background: 'rgba(0, 229, 255, 0.08)',
-            border: '1px solid rgba(0, 229, 255, 0.25)',
-            borderRadius: '12px',
-            color: 'var(--accent-cyan)',
-            fontFamily: 'var(--font-mono)',
-            fontSize: '10px',
-            padding: '2px 9px',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '5px',
-            transition: 'all 0.15s ease'
-          }}
           title="Click to open Workspace Manager"
+          aria-label={`Active workspace: ${activeWorkspace ? activeWorkspace.name : 'No Workspace'}. Open Workspace Manager`}
         >
-          <span>⧉</span>
-          <span>{activeWorkspace ? activeWorkspace.name : 'No Workspace'}</span>
-          <span style={{ color: activeWorkspace ? 'var(--accent-green)' : 'var(--text-muted)', fontSize: '8px' }}>
+          <span aria-hidden="true">⧉</span>
+          <span className="topbar-pill-label">{activeWorkspace ? activeWorkspace.name : 'No Workspace'}</span>
+          <span aria-hidden="true" style={{ color: activeWorkspace ? 'var(--accent-green)' : 'var(--text-muted)', fontSize: '8px' }}>
             {activeWorkspace ? '●' : '○'}
           </span>
         </button>
 
         {activeWorkspace && (
           <>
-            <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>/</span>
+            <span className="topbar-crumb-sep" aria-hidden="true">/</span>
             <button
+              type="button"
+              className="topbar-pill-btn topbar-pill-project"
               onClick={() => openApp('project-manager')}
-              style={{
-                background: 'rgba(124, 77, 255, 0.08)',
-                border: '1px solid rgba(124, 77, 255, 0.3)',
-                borderRadius: '12px',
-                color: 'var(--accent-purple)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: '10px',
-                padding: '2px 9px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                transition: 'all 0.15s ease'
-              }}
               title="Click to open Project Manager"
+              aria-label={`Active project: ${activeProject ? activeProject.name : 'No Project'}. Open Project Manager`}
             >
-              <span>◲</span>
-              <span>{activeProject ? activeProject.name : 'No Project'}</span>
-              <span style={{ color: activeProject ? 'var(--accent-green)' : 'var(--text-muted)', fontSize: '8px' }}>
+              <span aria-hidden="true">◲</span>
+              <span className="topbar-pill-label">{activeProject ? activeProject.name : 'No Project'}</span>
+              <span aria-hidden="true" style={{ color: activeProject ? 'var(--accent-green)' : 'var(--text-muted)', fontSize: '8px' }}>
                 {activeProject ? '●' : '○'}
               </span>
             </button>
@@ -160,9 +138,11 @@ export default function TopBar({ onToggleCommandBar }) {
       {/* Right: Clock, Notifications, Placeholders */}
       <div className="topbar-right">
         <button
+          type="button"
           className="topbar-btn"
           onClick={onToggleCommandBar}
           title="Command Bar (Ctrl+K)"
+          aria-label="Open command bar"
         >
           ⌘
         </button>
@@ -174,9 +154,13 @@ export default function TopBar({ onToggleCommandBar }) {
 
         <div className="topbar-notification-wrapper">
           <button
+            type="button"
             className="topbar-btn topbar-bell"
+            data-notification-toggle="true"
             onClick={toggleNotifications}
             title="Notifications"
+            aria-label="Toggle notifications"
+            aria-expanded={notificationsOpen}
           >
             ◆
           </button>
@@ -191,9 +175,11 @@ export default function TopBar({ onToggleCommandBar }) {
             ◉ {user?.username || 'operator'}
           </span>
           <button
+            type="button"
             className="topbar-logout-btn"
             onClick={logout}
             title="Sign out of KS Sentinel"
+            aria-label="Sign out"
           >
             Sign Out
           </button>

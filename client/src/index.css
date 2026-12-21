@@ -124,7 +124,52 @@ body {
 .topbar-center {
   display: flex;
   align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.topbar-status-wrap {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  margin-right: 4px;
+}
+
+.topbar-pill-btn {
+  border-radius: 12px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 9px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+  min-width: 0;
+  max-width: 180px;
+}
+
+.topbar-pill-workspace {
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  color: var(--accent-cyan);
+}
+
+.topbar-pill-project {
+  background: rgba(124, 77, 255, 0.08);
+  border: 1px solid rgba(124, 77, 255, 0.3);
+  color: var(--accent-purple);
+}
+
+.topbar-pill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-crumb-sep {
+  color: var(--text-muted);
+  font-size: 10px;
 }
 
 .topbar-status-dot {
@@ -897,4 +942,111 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(132, 146, 166, 0.5);
+}
+
+/* ================================================================
+   RESPONSIVE SHELL RULES (Phase 3 / P3-2)
+   ================================================================ */
+@media (max-width: 768px) {
+  .topbar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .topbar-version,
+  .topbar-status-text,
+  .topbar-date,
+  .topbar-operator-badge {
+    display: none;
+  }
+
+  .topbar-status-wrap {
+    margin-right: 0;
+  }
+
+  .topbar-pill-btn {
+    max-width: 130px;
+    padding: 2px 7px;
+  }
+
+  .topbar-logout-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .dock-apps {
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+  }
+
+  .dock-item {
+    min-width: 52px;
+    padding: 4px 6px;
+  }
+
+  .dock-label {
+    font-size: 9px;
+    max-width: 60px;
+  }
+
+  .sentinel-window:not(.window-maximized) {
+    max-width: calc(100vw - 8px);
+    max-height: calc(100vh - var(--topbar-height) - var(--dock-height));
+  }
+
+  .sentinel-window.window-maximized {
+    border-radius: 0;
+  }
+
+  .commandbar {
+    width: calc(100vw - 24px);
+  }
+
+  .notification-center {
+    width: min(320px, calc(100vw - 16px));
+  }
+
+  .app-placeholder-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  .topbar-left {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .topbar-title,
+  .topbar-datetime {
+    display: none;
+  }
+
+  .topbar-center {
+    gap: 4px;
+    flex: 1;
+    justify-content: center;
+  }
+
+  .topbar-pill-btn {
+    max-width: 88px;
+    padding: 2px 6px;
+    font-size: 9px;
+    gap: 3px;
+  }
+
+  .topbar-right {
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .topbar-logout-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
 }

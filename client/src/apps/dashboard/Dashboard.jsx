@@ -12,6 +12,7 @@ import { useWindows } from '../../window/windowStore';
 import { appRegistry } from '../../registry/appRegistry';
 import { eventBus, EventTypes } from '../../events/eventBus';
 import { apiFetch } from '../../auth/apiClient';
+import { telemetryStore } from '../../services/telemetryStore';
 import './dashboard.css';
 
 function formatBytes(bytes) {
@@ -80,20 +81,7 @@ export default function Dashboard() {
         setAgentStatus({ connected: false, state: 'OFFLINE', agent: null });
       });
 
-    // 3. Remote Machine Telemetry (Module 4)
-    apiFetch('/api/machine/info')
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-        return res.json();
-      })
-      .then((data) => {
-        setMachineInfo(data);
-      })
-      .catch(() => {
-        setMachineInfo({ available: false, state: 'OFFLINE', message: 'Gateway communication error.' });
-      });
-
-    // 4. Active Workspace (Module 5)
+    // 3. Active Workspace (Module 5)
     apiFetch('/api/workspaces/active')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -105,7 +93,7 @@ export default function Dashboard() {
       })
       .catch(() => setActiveWorkspace(null));
 
-    // 5. Active Project (Module 6)
+    // 4. Active Project (Module 6)
     apiFetch('/api/projects/active')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -118,11 +106,58 @@ export default function Dashboard() {
       .catch(() => setActiveProject(null));
   }, []);
 
+  // Subscribe to shared host telemetry store (deduplicated + paused when hidden)
   useEffect(() => {
-    checkGatewayHealth();
-    // Periodically refresh agent & machine status every 5 seconds
-    const timer = setInterval(checkGatewayHealth, 5000);
-    return () => clearInterval(timer);
+    return telemetryStore.subscribe((snap) => {
+      if (snap.data) {
+        setMachineInfo(snap.data);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    let timer = null;
+
+    const startPolling = () => {
+      if (timer || (typeof document !== 'undefined' && document.hidden)) return;
+      timer = setInterval(() => {
+        if (typeof document === 'undefined' || !document.hidden) {
+          checkGatewayHealth();
+        }
+      }, 5000);
+    };
+
+    const stopPolling = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        stopPolling();
+      } else {
+        checkGatewayHealth();
+        startPolling();
+      }
+    };
+
+    if (typeof document === 'undefined' || !document.hidden) {
+      checkGatewayHealth();
+      startPolling();
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      stopPolling();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, [checkGatewayHealth]);
 
   // Subscribe to Shell EventBus
@@ -159,7 +194,13 @@ export default function Dashboard() {
               Checked: {lastChecked}
             </span>
           )}
-          <button className="dashboard-refresh-btn" onClick={checkGatewayHealth}>
+          <button
+            className="dashboard-refresh-btn"
+            onClick={() => {
+              checkGatewayHealth();
+              telemetryStore.refresh();
+            }}
+          >
             ↻ Refresh
           </button>
         </div>

@@ -31,8 +31,8 @@ export default function Dock() {
   };
 
   return (
-    <div className="dock">
-      <div className="dock-apps">
+    <nav className="dock" aria-label="Application launcher">
+      <div className="dock-apps" role="toolbar" aria-label="Open and launch applications">
         {appRegistry.map((app) => {
           const win = windows.find((w) => w.appId === app.id);
           const isOpen = !!win;
@@ -41,18 +41,21 @@ export default function Dock() {
 
           return (
             <button
+              type="button"
               key={app.id}
               className={`dock-item ${isActive ? 'dock-item-active' : ''} ${isMinimized ? 'dock-item-minimized' : ''}`}
               onClick={() => handleDockClick(app.id)}
               title={app.name}
+              aria-label={`Launch or focus ${app.name}`}
+              aria-pressed={isActive}
             >
-              <span className="dock-icon">{app.icon}</span>
+              <span className="dock-icon" aria-hidden="true">{app.icon}</span>
               <span className="dock-label">{app.name}</span>
-              {isOpen && <span className="dock-indicator" />}
+              {isOpen && <span className="dock-indicator" aria-hidden="true" />}
             </button>
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 }

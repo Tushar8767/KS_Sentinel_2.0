@@ -9,7 +9,7 @@
  * - Strictly enforces security boundary (no filesystem access).
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { eventBus, EventTypes } from '../../events/eventBus';
 import { apiFetch } from '../../auth/apiClient';
 import './workspace.css';
@@ -30,6 +30,23 @@ export default function WorkspaceManager() {
     rootPath: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const createNameInputRef = useRef(null);
+  const newWsBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (!showCreateModal) return undefined;
+    if (createNameInputRef.current) {
+      createNameInputRef.current.focus();
+    }
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        setShowCreateModal(false);
+        if (newWsBtnRef.current) newWsBtnRef.current.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showCreateModal, isSubmitting]);
 
   // Fetch Workspaces from Gateway
   const fetchWorkspaces = useCallback(async () => {
@@ -42,16 +59,16 @@ export default function WorkspaceManager() {
       setWorkspaces(data.workspaces || []);
       setActiveWorkspaceId(data.activeWorkspaceId || null);
 
-      // Default selected to active or first
-      if (!selectedId && data.workspaces && data.workspaces.length > 0) {
-        setSelectedId(data.activeWorkspaceId || data.workspaces[0].id);
+      // Default selected to active or first without triggering extra re-fetches
+      if (data.workspaces && data.workspaces.length > 0) {
+        setSelectedId((prev) => prev || data.activeWorkspaceId || data.workspaces[0].id);
       }
     } catch (err) {
       setError(err.message || 'Failed to fetch workspaces from Gateway');
     } finally {
       setIsLoading(false);
     }
-  }, [selectedId]);
+  }, []);
 
   useEffect(() => {
     fetchWorkspaces();
@@ -64,7 +81,7 @@ export default function WorkspaceManager() {
   const handleActivate = async (id) => {
     try {
       setError(null);
-      const res = await fetch(`/api/workspaces/${id}/open`, { method: 'POST' });
+      const res = await apiFetch(`/api/workspaces/${id}/open`, { method: 'POST' });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || `Failed to activate workspace (${res.status})`);
@@ -91,7 +108,7 @@ export default function WorkspaceManager() {
   const handleClose = async (id) => {
     try {
       setError(null);
-      const res = await fetch(`/api/workspaces/${id}/close`, { method: 'POST' });
+      const res = await apiFetch(`/api/workspaces/${id}/close`, { method: 'POST' });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || `Failed to close workspace (${res.status})`);
@@ -120,7 +137,7 @@ export default function WorkspaceManager() {
     if (!window.confirm(`Are you sure you want to delete workspace "${name}"?`)) return;
     try {
       setError(null);
-      const res = await fetch(`/api/workspaces/${id}`, { method: 'DELETE' });
+      const res = await apiFetch(`/api/workspaces/${id}`, { method: 'DELETE' });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || `Failed to delete workspace (${res.status})`);
@@ -195,10 +212,22 @@ export default function WorkspaceManager() {
         </div>
 
         <div className="workspace-header-actions">
-          <button className="workspace-btn-secondary" onClick={fetchWorkspaces} title="Refresh workspaces">
+          <button
+            type="button"
+            className="workspace-btn-secondary"
+            onClick={() => fetchWorkspaces()}
+            title="Refresh workspaces"
+            aria-label="Refresh workspaces"
+          >
             ↻ Refresh
           </button>
-          <button className="workspace-btn-primary" onClick={() => setShowCreateModal(true)}>
+          <button
+            ref={newWsBtnRef}
+            type="button"
+            className="workspace-btn-primary"
+            onClick={() => setShowCreateModal(true)}
+            aria-label="Create new workspace"
+          >
             + New Workspace
           </button>
         </div>
@@ -233,27 +262,39 @@ export default function WorkspaceManager() {
               No workspaces defined.
             </div>
           ) : (
-            workspaces.map((ws) => {
-              const isActive = ws.id === activeWorkspaceId;
-              const isSelected = ws.id === selectedId;
-              return (
-                <div
-                  key={ws.id}
-                  className={`workspace-card ${isSelected ? 'selected' : ''} ${isActive ? 'is-active-ws' : ''}`}
-                  onClick={() => setSelectedId(ws.id)}
-                >
-                  <div className="workspace-card-title-row">
-                    <span className="workspace-card-name">{ws.name}</span>
-                    <span className={`workspace-pill ${isActive ? 'workspace-pill-active' : 'workspace-pill-inactive'}`}>
-                      {isActive ? 'ACTIVE' : ws.status}
+            <div role="listbox" aria-label="Workspaces list">
+              {workspaces.map((ws) => {
+                const isActive = ws.id === activeWorkspaceId;
+                const isSelected = ws.id === selectedId;
+                return (
+                  <div
+                    key={ws.id}
+                    role="option"
+                    tabIndex={0}
+                    aria-selected={isSelected}
+                    aria-label={`${ws.name}, ${isActive ? 'Active' : ws.status}`}
+                    className={`workspace-card ${isSelected ? 'selected' : ''} ${isActive ? 'is-active-ws' : ''}`}
+                    onClick={() => setSelectedId(ws.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedId(ws.id);
+                      }
+                    }}
+                  >
+                    <div className="workspace-card-title-row">
+                      <span className="workspace-card-name">{ws.name}</span>
+                      <span className={`workspace-pill ${isActive ? 'workspace-pill-active' : 'workspace-pill-inactive'}`}>
+                        {isActive ? 'ACTIVE' : ws.status}
+                      </span>
+                    </div>
+                    <span className="workspace-card-root" title={ws.rootPath || 'No root bound'}>
+                      📁 {ws.rootPath ? ws.rootPath : '(Unbound Root)'}
                     </span>
                   </div>
-                  <span className="workspace-card-root" title={ws.rootPath || 'No root bound'}>
-                    📁 {ws.rootPath ? ws.rootPath : '(Unbound Root)'}
-                  </span>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
 
@@ -377,12 +418,20 @@ export default function WorkspaceManager() {
       {/* 3. Create Modal */}
       {showCreateModal && (
         <div className="workspace-modal-overlay" onClick={() => setShowCreateModal(false)}>
-          <div className="workspace-modal" onClick={(e) => e.stopPropagation()}>
-            <span className="workspace-modal-title">Create Sentinel Workspace</span>
+          <div
+            className="workspace-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ws-create-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span id="ws-create-modal-title" className="workspace-modal-title">Create Sentinel Workspace</span>
             <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div className="workspace-form-group">
-                <label className="workspace-form-label">Workspace Name *</label>
+                <label className="workspace-form-label" htmlFor="ws-create-name">Workspace Name *</label>
                 <input
+                  id="ws-create-name"
+                  ref={createNameInputRef}
                   type="text"
                   required
                   className="workspace-form-input"
@@ -393,8 +442,9 @@ export default function WorkspaceManager() {
               </div>
 
               <div className="workspace-form-group">
-                <label className="workspace-form-label">Local Host Root Path (Optional)</label>
+                <label className="workspace-form-label" htmlFor="ws-create-root">Local Host Root Path (Optional)</label>
                 <input
+                  id="ws-create-root"
                   type="text"
                   className="workspace-form-input"
                   placeholder="e.g. D:\Projects\MyProject"
@@ -407,8 +457,9 @@ export default function WorkspaceManager() {
               </div>
 
               <div className="workspace-form-group">
-                <label className="workspace-form-label">Description (Optional)</label>
+                <label className="workspace-form-label" htmlFor="ws-create-desc">Description (Optional)</label>
                 <input
+                  id="ws-create-desc"
                   type="text"
                   className="workspace-form-input"
                   placeholder="Brief note about this workspace"

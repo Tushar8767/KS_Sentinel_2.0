@@ -1,5 +1,5 @@
 /**
- * KS Sentinel 2.0 â€” File Manager Styles
+ * KS Sentinel 2.0 — File Manager Styles
  * Module 7A: Read-Only Sandboxed File Manager
  */
 
@@ -148,6 +148,9 @@
   cursor: pointer;
   padding: 1px 4px;
   border-radius: 2px;
+  background: transparent;
+  border: none;
+  font: inherit;
   transition: all 0.15s ease;
 }
 
@@ -486,4 +489,95 @@
   cursor: not-allowed;
 }
 
+.fm-crumb:focus-visible,
+.fm-tree-node:focus-visible,
+.fm-table th:focus-visible,
+.fm-row:focus-visible,
+.fm-btn-icon:focus-visible,
+.fm-page-btn:focus-visible {
+  outline: 1px solid var(--accent-cyan, #00f0ff);
+  outline-offset: -1px;
+}
+
+@media (max-width: 768px) {
+  .fm-header-bar {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .fm-select {
+    max-width: 130px;
+  }
+
+  .fm-nav-bar {
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .fm-search-wrap {
+    width: 100%;
+    order: 3;
+  }
+
+  .fm-main-split {
+    flex-direction: column;
+  }
+
+  .fm-sidebar {
+    width: 100%;
+    max-height: 88px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-color, #1e293b);
+    padding: 6px 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .fm-sidebar-title {
+    display: none;
+  }
+
+  .fm-tree-node {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  .fm-table-container {
+    overflow-x: auto;
+  }
+
+  .fm-table th,
+  .fm-table td {
+    padding: 6px 8px;
+  }
+
+  .fm-preview-panel {
+    height: 140px;
+  }
+
+  .fm-preview-header {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 10px;
+  }
+
+  .fm-statusbar {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  .fm-table th:nth-child(2),
+  .fm-table td:nth-child(2),
+  .fm-table th:nth-child(4),
+  .fm-table td:nth-child(4) {
+    display: none;
+  }
+}
 

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { eventBus, EventTypes } from '../../events/eventBus';
-import { apiFetch } from '../../auth/apiClient';
+import { apiFetch, readJsonSafe, createLatestRequestGuard } from '../../auth/apiClient';
 import './fileManager.css';
 
 const API_BASE = '/api';
@@ -73,6 +73,9 @@ export default function FileManager() {
   const [sortField, setSortField] = useState('name');
   const [sortAsc, setSortAsc] = useState(true);
 
+  const directoryGuardRef = useRef(createLatestRequestGuard());
+  const previewGuardRef = useRef(createLatestRequestGuard());
+
   // Publish event on component mount
   useEffect(() => {
     eventBus.publish(EventTypes.FILE_MANAGER_OPENED, { app: 'file-manager' });
@@ -80,23 +83,29 @@ export default function FileManager() {
 
   // Fetch workspaces list on mount
   useEffect(() => {
+    let cancelled = false;
     async function loadWorkspaces() {
       try {
         const res = await apiFetch(`${API_BASE}/workspaces`);
-        if (res.ok) {
-          const data = await res.json();
-          const list = data.workspaces || [];
-          setWorkspaces(list);
-          const activeWs = list.find((w) => w.isActive) || list[0];
-          if (activeWs) {
-            setSelectedWorkspaceId(activeWs.id);
-          }
+        const data = await readJsonSafe(res, 'Failed to load workspaces');
+        if (cancelled) return;
+        const list = data.workspaces || [];
+        setWorkspaces(list);
+        const activeWs = list.find((w) => w.isActive) || list[0];
+        if (activeWs) {
+          setSelectedWorkspaceId(activeWs.id);
         }
       } catch (err) {
-        console.error('Failed to load workspaces:', err);
+        if (!cancelled) {
+          console.error('Failed to load workspaces:', err);
+          setError(err.message || 'Failed to load workspaces from Gateway.');
+        }
       }
     }
     loadWorkspaces();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Fetch projects when workspace changes
@@ -113,9 +122,7 @@ export default function FileManager() {
         const res = await apiFetch(
           `${API_BASE}/projects?workspaceId=${encodeURIComponent(selectedWorkspaceId)}`
         );
-        if (!res.ok || cancelled) return;
-
-        const data = await res.json();
+        const data = await readJsonSafe(res, 'Failed to load projects');
         if (cancelled) return;
 
         const list = data.projects || [];
@@ -125,6 +132,7 @@ export default function FileManager() {
       } catch (err) {
         if (!cancelled) {
           console.error('Failed to load projects:', err);
+          setError(err.message || 'Failed to load projects from Gateway.');
         }
       }
     }
@@ -140,11 +148,15 @@ export default function FileManager() {
     async (subPath, offset = 0) => {
       if (!selectedWorkspaceId) return;
 
+      const reqId = directoryGuardRef.current.next();
+      previewGuardRef.current.invalidate();
+
       setLoading(true);
       setError(null);
       setSelectedItem(null);
       setFilePreview(null);
       setPreviewError(null);
+      setPreviewLoading(false);
 
       let url = `${API_BASE}/files/list?workspaceId=${encodeURIComponent(selectedWorkspaceId)}&offset=${offset}&limit=${DIRECTORY_PAGE_LIMIT}`;
       if (selectedProjectId) {
@@ -156,16 +168,14 @@ export default function FileManager() {
 
       try {
         const res = await apiFetch(url);
-        const data = await res.json();
+        if (!directoryGuardRef.current.isCurrent(reqId)) return;
 
-        if (!res.ok) {
-          if (res.status === 409) {
-            setAgentConnected(false);
-          } else if (res.status === 403) {
-            eventBus.publish(EventTypes.FILE_ACCESS_DENIED, { subPath, error: data.message });
-          }
-          throw new Error(data.message || `Directory read failed with HTTP ${res.status}`);
+        if (res.status === 409) {
+          setAgentConnected(false);
         }
+
+        const data = await readJsonSafe(res, 'Directory read failed');
+        if (!directoryGuardRef.current.isCurrent(reqId)) return;
 
         setAgentConnected(true);
         setDirectoryData(data);
@@ -175,7 +185,11 @@ export default function FileManager() {
           path: data.currentPath
         });
       } catch (err) {
-        setError(err.message);
+        if (!directoryGuardRef.current.isCurrent(reqId)) return;
+        if (err.status === 403) {
+          eventBus.publish(EventTypes.FILE_ACCESS_DENIED, { subPath, error: err.message });
+        }
+        setError(err.message || 'Failed to load directory contents.');
         setDirectoryData({
           root: '',
           currentPath: subPath || '/',
@@ -186,7 +200,9 @@ export default function FileManager() {
           limit: DIRECTORY_PAGE_LIMIT
         });
       } finally {
-        setLoading(false);
+        if (directoryGuardRef.current.isCurrent(reqId)) {
+          setLoading(false);
+        }
       }
     },
     [selectedWorkspaceId, selectedProjectId]
@@ -245,11 +261,15 @@ export default function FileManager() {
 
   // Single click to inspect / preview file
   const handleItemSelect = async (item) => {
+    const reqId = previewGuardRef.current.next();
     setSelectedItem(item);
     setFilePreview(null);
     setPreviewError(null);
 
-    if (item.type !== 'file') return;
+    if (item.type !== 'file') {
+      setPreviewLoading(false);
+      return;
+    }
 
     setPreviewLoading(true);
     let url = `${API_BASE}/files/content?workspaceId=${encodeURIComponent(selectedWorkspaceId)}`;
@@ -261,10 +281,11 @@ export default function FileManager() {
 
     try {
       const res = await apiFetch(url);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || `Preview failed (HTTP ${res.status})`);
-      }
+      if (!previewGuardRef.current.isCurrent(reqId)) return;
+
+      const data = await readJsonSafe(res, 'Preview failed');
+      if (!previewGuardRef.current.isCurrent(reqId)) return;
+
       setFilePreview(data);
       eventBus.publish(EventTypes.FILE_PREVIEWED, {
         workspaceId: selectedWorkspaceId,
@@ -273,9 +294,12 @@ export default function FileManager() {
         size: data.size
       });
     } catch (err) {
-      setPreviewError(err.message);
+      if (!previewGuardRef.current.isCurrent(reqId)) return;
+      setPreviewError(err.message || 'Failed to load file preview.');
     } finally {
-      setPreviewLoading(false);
+      if (previewGuardRef.current.isCurrent(reqId)) {
+        setPreviewLoading(false);
+      }
     }
   };
 
@@ -339,6 +363,7 @@ export default function FileManager() {
             <span className="fm-context-label">Workspace:</span>
             <select
               className="fm-select"
+              aria-label="Select workspace"
               value={selectedWorkspaceId}
               onChange={(e) => {
                 setSelectedWorkspaceId(e.target.value);
@@ -362,6 +387,7 @@ export default function FileManager() {
             <span className="fm-context-label">Project:</span>
             <select
               className="fm-select"
+              aria-label="Select project"
               value={selectedProjectId}
               onChange={(e) => {
                 setSelectedProjectId(e.target.value);
@@ -398,60 +424,71 @@ export default function FileManager() {
       <div className="fm-nav-bar">
         <div className="fm-nav-buttons">
           <button
+            type="button"
             className="fm-btn-icon"
             onClick={handleBack}
             disabled={historyIndex <= 0}
             title="Back"
+            aria-label="Back"
           >
             ←
           </button>
           <button
+            type="button"
             className="fm-btn-icon"
             onClick={handleForward}
             disabled={historyIndex >= history.length - 1}
             title="Forward"
+            aria-label="Forward"
           >
             →
           </button>
           <button
+            type="button"
             className="fm-btn-icon"
             onClick={handleUp}
             disabled={!currentSubPath}
             title="Up one level"
+            aria-label="Up one level"
           >
             ↑
           </button>
           <button
+            type="button"
             className="fm-btn-icon"
             onClick={() => loadDirectory(currentSubPath, directoryOffset)}
             title="Refresh"
+            aria-label="Refresh directory"
           >
             ↻
           </button>
         </div>
 
         {/* Breadcrumb Path Bar */}
-        <div className="fm-breadcrumbs">
+        <nav className="fm-breadcrumbs" aria-label="Breadcrumb path">
           {breadcrumbSegments.map((seg, idx) => (
             <React.Fragment key={seg.path || 'root'}>
-              {idx > 0 && <span className="fm-crumb-sep">/</span>}
-              <span
+              {idx > 0 && <span className="fm-crumb-sep" aria-hidden="true">/</span>}
+              <button
+                type="button"
                 className={`fm-crumb ${idx === breadcrumbSegments.length - 1 ? 'fm-crumb-active' : ''}`}
                 onClick={() => navigateTo(seg.path)}
+                aria-current={idx === breadcrumbSegments.length - 1 ? 'page' : undefined}
               >
                 {seg.label}
-              </span>
+              </button>
             </React.Fragment>
           ))}
-        </div>
+        </nav>
 
         {/* Search / Filter Input */}
         <div className="fm-search-wrap">
-          <span className="fm-search-icon">🔍</span>
+          <span className="fm-search-icon" aria-hidden="true">🔍</span>
           <input
             type="text"
             className="fm-search-input"
             placeholder="Search current folder..."
+            aria-label="Search current folder"
             value={filterQuery}
             onChange={(e) => setFilterQuery(e.target.value)}
           />
@@ -461,13 +498,21 @@ export default function FileManager() {
       {/* Main Split: Tree / Quick Navigation & Directory View */}
       <div className="fm-main-split">
         {/* Quick Access Sidebar */}
-        <div className="fm-sidebar">
+        <div className="fm-sidebar" role="navigation" aria-label="Quick access locations">
           <div className="fm-sidebar-title">Locations</div>
           <div
+            role="button"
+            tabIndex={0}
             className={`fm-tree-node ${!currentSubPath ? 'active' : ''}`}
             onClick={() => navigateTo('')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                navigateTo('');
+              }
+            }}
           >
-            <span className="fm-tree-icon">⌂</span>
+            <span className="fm-tree-icon" aria-hidden="true">⌂</span>
             <span>Root Directory</span>
           </div>
 
@@ -479,14 +524,24 @@ export default function FileManager() {
               {projects.map((p) => (
                 <div
                   key={p.id}
+                  role="button"
+                  tabIndex={0}
                   className={`fm-tree-node ${selectedProjectId === p.id ? 'active' : ''}`}
                   onClick={() => {
                     setSelectedProjectId(p.id);
                     setDirectoryOffset(0);
                     navigateTo('');
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedProjectId(p.id);
+                      setDirectoryOffset(0);
+                      navigateTo('');
+                    }
+                  }}
                 >
-                  <span className="fm-tree-icon">◲</span>
+                  <span className="fm-tree-icon" aria-hidden="true">◲</span>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {p.name}
                   </span>
@@ -525,19 +580,66 @@ export default function FileManager() {
             </div>
           ) : (
             <div className="fm-table-container">
-              <table className="fm-table">
+              <table className="fm-table" aria-label="Directory contents">
                 <thead>
                   <tr>
-                    <th onClick={() => handleSort('name')}>
+                    <th
+                      role="button"
+                      tabIndex={0}
+                      aria-sort={sortField === 'name' ? (sortAsc ? 'ascending' : 'descending') : 'none'}
+                      onClick={() => handleSort('name')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSort('name');
+                        }
+                      }}
+                    >
                       Name {sortField === 'name' ? (sortAsc ? '↑' : '↓') : ''}
                     </th>
-                    <th onClick={() => handleSort('type')} style={{ width: '100px' }}>
+                    <th
+                      role="button"
+                      tabIndex={0}
+                      aria-sort={sortField === 'type' ? (sortAsc ? 'ascending' : 'descending') : 'none'}
+                      onClick={() => handleSort('type')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSort('type');
+                        }
+                      }}
+                      style={{ width: '100px' }}
+                    >
                       Type {sortField === 'type' ? (sortAsc ? '↑' : '↓') : ''}
                     </th>
-                    <th onClick={() => handleSort('size')} style={{ width: '90px' }}>
+                    <th
+                      role="button"
+                      tabIndex={0}
+                      aria-sort={sortField === 'size' ? (sortAsc ? 'ascending' : 'descending') : 'none'}
+                      onClick={() => handleSort('size')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSort('size');
+                        }
+                      }}
+                      style={{ width: '90px' }}
+                    >
                       Size {sortField === 'size' ? (sortAsc ? '↑' : '↓') : ''}
                     </th>
-                    <th onClick={() => handleSort('modifiedAt')} style={{ width: '160px' }}>
+                    <th
+                      role="button"
+                      tabIndex={0}
+                      aria-sort={sortField === 'modifiedAt' ? (sortAsc ? 'ascending' : 'descending') : 'none'}
+                      onClick={() => handleSort('modifiedAt')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSort('modifiedAt');
+                        }
+                      }}
+                      style={{ width: '160px' }}
+                    >
                       Modified {sortField === 'modifiedAt' ? (sortAsc ? '↑' : '↓') : ''}
                     </th>
                   </tr>
@@ -548,9 +650,25 @@ export default function FileManager() {
                     return (
                       <tr
                         key={item.name}
+                        tabIndex={0}
+                        aria-selected={isSelected}
+                        aria-label={`${item.name}, ${item.type}`}
                         className={`fm-row ${isSelected ? 'selected' : ''}`}
                         onClick={() => handleItemSelect(item)}
                         onDoubleClick={() => handleItemDoubleClick(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (item.type === 'directory') {
+                              handleItemDoubleClick(item);
+                            } else {
+                              handleItemSelect(item);
+                            }
+                          } else if (e.key === ' ') {
+                            e.preventDefault();
+                            handleItemSelect(item);
+                          }
+                        }}
                       >
                         <td>
                           <div className="fm-name-cell">
@@ -626,6 +744,7 @@ export default function FileManager() {
                 <button
                   type="button"
                   className="fm-page-btn"
+                  aria-label="Previous page"
                   disabled={loading || directoryOffset <= 0}
                   onClick={() => setDirectoryOffset(Math.max(0, directoryOffset - (directoryData.limit || DIRECTORY_PAGE_LIMIT)))}
                 >
@@ -634,6 +753,7 @@ export default function FileManager() {
                 <button
                   type="button"
                   className="fm-page-btn"
+                  aria-label="Next page"
                   disabled={loading || !directoryData.truncated}
                   onClick={() => setDirectoryOffset(directoryOffset + (directoryData.limit || DIRECTORY_PAGE_LIMIT))}
                 >
