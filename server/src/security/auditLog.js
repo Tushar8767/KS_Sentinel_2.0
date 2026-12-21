@@ -12,8 +12,8 @@ const path = require('path');
 
 const DEFAULT_AUDIT_LOG_PATH = path.resolve(__dirname, '../../data/audit.log');
 const REDACTED_KEYS = new Set([
-  'password', 'passwordHash', 'token', 'secret', 'agentSecret',
-  'rawBody', 'cookie', 'authorization', 'content', 'signature'
+  'password', 'stepUpPassword', 'passwordHash', 'token', 'secret', 'agentSecret',
+  'encryptedSecret', 'masterKey', 'aiApiKey', 'apiKey', 'rawBody', 'cookie', 'authorization', 'content', 'signature', 'sig', 'grantSignature'
 ]);
 
 function sanitizeDetail(detail) {

@@ -32,7 +32,10 @@ class LocalSentinelAgent {
     };
     this.identity = new AgentIdentity(this.config);
     this.lifecycle = new AgentLifecycle();
-    this.capabilities = new CapabilityRegistry({ includeFileCapabilities: true });
+    this.capabilities = new CapabilityRegistry({
+      includeFileCapabilities: true,
+      includeGitCapabilities: true
+    });
     this.capabilityServer = new CapabilityServer(
       this.identity.agentId,
       this.capabilities,

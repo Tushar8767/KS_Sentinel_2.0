@@ -14,7 +14,19 @@ const { AuthService } = require('./security/authService');
 const { createAuthMiddleware } = require('./security/authMiddleware');
 const { createAuthRouter } = require('./security/authRoutes');
 const { AgentAuthService, createAgentAuthMiddleware } = require('./security/agentAuth');
+const { AgentCredentialStore } = require('./security/agentCredentialStore');
+const { createMachineRouter } = require('./security/machineRoutes');
 const { AuditLogger, auditLogger: defaultAuditLogger } = require('./security/auditLog');
+const { PolicyStore, policyStore: defaultPolicyStore } = require('./policy/policyStore');
+const { PolicyEngine } = require('./policy/policyEngine');
+const { createPolicyRouter } = require('./policy/policyRoutes');
+const { ExecutionBroker } = require('./broker/executionBroker');
+const { createBrokerRouter } = require('./broker/brokerRoutes');
+const { GitService } = require('./git/gitService');
+const { createGitRouter } = require('./git/gitRoutes');
+const { ContextBuilder } = require('./ai/contextBuilder');
+const { AiService } = require('./ai/aiService');
+const { createAiRouter } = require('./ai/aiRoutes');
 const {
   idParamSchema,
   workspaceCreateSchema,
@@ -28,6 +40,7 @@ const {
   agentRegisterSchema,
   agentHeartbeatSchema,
   agentDisconnectSchema,
+  machineInfoQuerySchema,
   validateBody,
   validateQuery,
   validateParams
@@ -104,20 +117,79 @@ function createApp(options = {}) {
   const agentRegistry = options.agentRegistry || defaultAgentRegistry;
   const workspaceStore = options.workspaceStore || defaultWorkspaceStore;
   const projectStore = options.projectStore || defaultProjectStore;
-  const fileService = options.fileService || (
-    options.agentRegistry || options.workspaceStore || options.projectStore
-      ? new FileService(agentRegistry, workspaceStore, projectStore)
-      : defaultFileService
-  );
-  const authService = options.authService || new AuthService(options.authConfig || {});
-  const agentAuthService = options.agentAuthService || new AgentAuthService(options.agentAuthConfig || {});
   const auditLogger = options.auditLogger || (
     options.auditLogPath
       ? new AuditLogger({ logPath: options.auditLogPath })
       : defaultAuditLogger
   );
+  const authService = options.authService || new AuthService(options.authConfig || {});
+  const agentCredentialStore = options.agentCredentialStore || new AgentCredentialStore({
+    storagePath: options.agentStoragePath,
+    agentCredentials: options.agentAuthConfig?.agentCredentials,
+    masterKey: options.agentAuthConfig?.masterKey,
+    devFallbackKey: options.agentAuthConfig?.agentSecret
+  });
+  const agentAuthService = options.agentAuthService || new AgentAuthService({
+    ...(options.agentAuthConfig || {}),
+    agentCredentialStore
+  });
+  if (typeof agentAuthService.setCredentialStore === 'function' && !agentAuthService.credentialStore) {
+    agentAuthService.setCredentialStore(agentCredentialStore);
+  }
+  const policyStore = options.policyStore || (
+    options.policyStoragePath
+      ? new PolicyStore(options.policyStoragePath)
+      : defaultPolicyStore
+  );
+  // Unlock privileged mutation dispatch once P4-1 (Policy), P4-2 (Broker+GrantVerifier), and P4-3 (Per-Agent Routing) are wired
+  const mutationDispatchEnabled = options.mutationDispatchEnabled !== undefined
+    ? Boolean(options.mutationDispatchEnabled)
+    : true;
+  const policyEngine = options.policyEngine || new PolicyEngine({
+    policyStore,
+    auditLogger,
+    postureProvider: options.postureProvider,
+    mutationDispatchEnabled
+  });
+  const executionBroker = options.executionBroker || new ExecutionBroker({
+    policyEngine,
+    agentRegistry,
+    agentAuthService,
+    workspaceStore,
+    auditLogger
+  });
+  const fileService = options.fileService || (
+    options.agentRegistry || options.workspaceStore || options.projectStore
+      ? new FileService(agentRegistry, workspaceStore, projectStore, policyEngine)
+      : defaultFileService
+  );
+  if (typeof fileService.setPolicyEngine === 'function' && (!fileService.policyEngine || options.policyEngine || options.policyStore || options.policyStoragePath)) {
+    fileService.setPolicyEngine(policyEngine);
+  }
+  const gitService = options.gitService || new GitService({
+    fileService,
+    policyEngine,
+    executionBroker,
+    agentRegistry
+  });
+  const contextBuilder = options.contextBuilder || new ContextBuilder({
+    fileService,
+    gitService,
+    agentRegistry,
+    policyEngine
+  });
+  const aiService = options.aiService || new AiService({
+    ...(options.aiConfig || {}),
+    storagePath: options.aiStoragePath,
+    contextBuilder,
+    executionBroker,
+    auditLogger
+  });
   if (typeof agentRegistry.setAgentAuthService === 'function') {
     agentRegistry.setAgentAuthService(agentAuthService);
+  }
+  if (typeof agentRegistry.setCredentialStore === 'function') {
+    agentRegistry.setCredentialStore(agentCredentialStore);
   }
   if (typeof agentRegistry.setAuditLogger === 'function') {
     agentRegistry.setAuditLogger(auditLogger);
@@ -145,7 +217,7 @@ function createApp(options = {}) {
       message
     });
   }
-  const { requireOperatorAuth, requireCsrfSafeOrigin } = createAuthMiddleware(authService);
+  const { requireOperatorAuth, requireCsrfSafeOrigin, requireStepUpAuth } = createAuthMiddleware(authService, { auditLogger });
   const requireAgentAuth = createAgentAuthMiddleware(agentAuthService);
 
   // Security Middlewares (SEC-API-01 / SEC-API-02)
@@ -214,6 +286,12 @@ function createApp(options = {}) {
     code: 'FILE_RATE_LIMIT',
     message: 'Too many filesystem requests. Please slow down.'
   });
+  const aiLimiter = createLimiter({
+    windowMs: rateCfg.aiWindowMs || 60 * 1000,
+    max: rateCfg.aiMax || 20,
+    code: 'AI_RATE_LIMIT',
+    message: 'Too many AI Center requests. Please slow down.'
+  });
 
   app.use('/api', (req, res, next) => {
     if (req.path === '/health') return next();
@@ -235,19 +313,62 @@ function createApp(options = {}) {
   // --- Operator Authentication Routes (SEC-AUTH-01) ---
   app.use('/api/auth', createAuthRouter(authService, { requireCsrfSafeOrigin, auditLogger }));
 
+  // --- Policy Engine Routes (Phase 4 / P4-1) ---
+  app.use('/api/policy/mode', loginLimiter);
+  app.use('/api/policy', createPolicyRouter(policyEngine, {
+    requireOperatorAuth,
+    requireCsrfSafeOrigin,
+    requireStepUpAuth,
+    auditLogger
+  }));
+
+  // --- Execution Broker Routes (Phase 4 / P4-2) ---
+  app.use('/api/broker/requests/:id/approve', loginLimiter);
+  app.use('/api/broker', createBrokerRouter(executionBroker, {
+    requireOperatorAuth,
+    requireCsrfSafeOrigin,
+    requireStepUpAuth
+  }));
+
+  // --- Controlled Git Routes (Phase 4 / P4-4) ---
+  app.use('/api/git', fileLimiter);
+  app.use('/api/git', createGitRouter(gitService, {
+    requireOperatorAuth,
+    requireCsrfSafeOrigin
+  }));
+
+  // --- AI Center Routes (Phase 4 / P4-5) ---
+  app.use('/api/ai/chat', aiLimiter);
+  app.use('/api/ai', createAiRouter(aiService, {
+    requireOperatorAuth,
+    requireCsrfSafeOrigin
+  }));
+
+  // --- Multi-Machine & Agent Lifecycle Routes (Phase 4 / P4-3) ---
+  app.use('/api/machines/enroll', loginLimiter);
+  app.use('/api/machines/:agentId/revoke', loginLimiter);
+  app.use('/api/machines', createMachineRouter({
+    agentRegistry,
+    agentCredentialStore,
+    requireOperatorAuth,
+    requireCsrfSafeOrigin,
+    requireStepUpAuth,
+    auditLogger
+  }));
+
   // --- Agent Communication Foundation (Module 3) ---
 
-  // Get Agent Connection Status (Protected: Operator only)
-  app.get('/api/agent/status', requireOperatorAuth, (req, res) => {
-    const status = agentRegistry.getStatus();
+  // Get Agent Connection Status (Protected: Operator only, optional ?agentId=)
+  app.get('/api/agent/status', requireOperatorAuth, validateQuery(machineInfoQuerySchema, 'Invalid Agent Query'), (req, res) => {
+    const status = agentRegistry.getStatus(req.validatedQuery?.agentId || null);
     res.status(200).json(status);
   });
 
   // --- Remote Machine Information (Module 4) ---
 
-  // Safe Read-Only Machine Telemetry (Protected: Operator only)
-  app.get('/api/machine/info', requireOperatorAuth, (req, res) => {
-    const machineInfo = agentRegistry.getMachineInfo();
+  // Safe Read-Only Machine Telemetry (Protected: Operator only, optional ?agentId=)
+  app.get('/api/machine/info', requireOperatorAuth, validateQuery(machineInfoQuerySchema, 'Invalid Machine Query'), (req, res) => {
+    const machineInfo = agentRegistry.getMachineInfo(req.validatedQuery?.agentId || null);
     res.status(200).json(machineInfo);
   });
 
@@ -295,6 +416,14 @@ function createApp(options = {}) {
       });
       if (result.status === 'unregistered') {
         return res.status(404).json(result);
+      }
+      if (result.status === 'revoked') {
+        return res.status(403).json({
+          error: 'Heartbeat Rejected',
+          code: 'AGENT_REVOKED',
+          status: 'revoked',
+          message: result.message
+        });
       }
       if (result.status === 'mismatch') {
         return res.status(409).json({
@@ -788,7 +917,13 @@ function createApp(options = {}) {
 
   app.locals.authService = authService;
   app.locals.agentAuthService = agentAuthService;
+  app.locals.agentCredentialStore = agentCredentialStore;
   app.locals.agentRegistry = agentRegistry;
+  app.locals.policyStore = policyStore;
+  app.locals.policyEngine = policyEngine;
+  app.locals.executionBroker = executionBroker;
+  app.locals.gitService = gitService;
+  app.locals.aiService = aiService;
   app.locals.auditLogger = auditLogger;
   app.locals.trustProxyFn = app.get('trust proxy fn');
   app.attachWebSocket = (httpServer, wsOptions = {}) => {

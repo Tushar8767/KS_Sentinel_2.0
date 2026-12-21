@@ -7,12 +7,97 @@
  * arbitrary external hosts, or privileged local ports.
  */
 
+const net = require('net');
+
 const ALLOWED_LOOPBACK_HOSTS = new Set([
   '127.0.0.1',
   '::1',
   '[::1]',
   'localhost'
 ]);
+
+function isPrivateOrMetadataIpv4(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true; // Cloud metadata / link-local
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  return false;
+}
+
+function isBlockedExternalHost(rawHostname, { allowLoopback = false } = {}) {
+  const host = String(rawHostname || '').replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host) return true;
+
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    return !(allowLoopback && (host === 'localhost'));
+  }
+
+  if (net.isIPv4(host)) {
+    if (host === '127.0.0.1' && allowLoopback) return false;
+    return isPrivateOrMetadataIpv4(host);
+  }
+
+  if (net.isIPv6(host)) {
+    if (host === '::1') return !allowLoopback;
+    if (host === '::' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
+    if (host.startsWith('::ffff:')) {
+      const mapped = host.slice('::ffff:'.length);
+      if (net.isIPv4(mapped)) return isPrivateOrMetadataIpv4(mapped);
+    }
+  }
+
+  return false;
+}
+
+function validateExternalServiceUrl(rawUrl, options = {}) {
+  if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    const err = new Error('External service URL must be a non-empty URL string.');
+    err.status = 400;
+    err.code = 'INVALID_EXTERNAL_URL';
+    throw err;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    const err = new Error('Invalid external service URL format.');
+    err.status = 400;
+    err.code = 'INVALID_EXTERNAL_URL';
+    throw err;
+  }
+
+  const nodeEnv = options.nodeEnv ?? process.env.NODE_ENV ?? 'development';
+  const allowHttp = nodeEnv !== 'production' && options.allowHttp === true;
+  if (parsed.protocol !== 'https:' && !(allowHttp && parsed.protocol === 'http:')) {
+    const err = new Error('External service URL must use HTTPS.');
+    err.status = 400;
+    err.code = 'HTTPS_REQUIRED';
+    throw err;
+  }
+
+  if (parsed.username || parsed.password || parsed.hash) {
+    const err = new Error('External service URL must not contain embedded credentials or fragments.');
+    err.status = 400;
+    err.code = 'INVALID_EXTERNAL_URL';
+    throw err;
+  }
+
+  const allowLoopback = nodeEnv !== 'production' && options.allowLoopback === true;
+  if (isBlockedExternalHost(parsed.hostname, { allowLoopback })) {
+    const err = new Error('External service URL targets a blocked private, metadata, or loopback host.');
+    err.status = 403;
+    err.code = 'SSRF_EXTERNAL_HOST_BLOCKED';
+    throw err;
+  }
+
+  const cleanPath = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '';
+  return `${parsed.origin}${cleanPath}`;
+}
 
 function isLoopbackHttpAllowed(options = {}) {
   const flag = options.allowAgentHttpEndpoints ?? process.env.ALLOW_AGENT_HTTP_ENDPOINTS;
@@ -104,5 +189,6 @@ function validateAgentEndpoint(rawEndpoint, options = {}) {
 
 module.exports = {
   isLoopbackHttpAllowed,
-  validateAgentEndpoint
+  validateAgentEndpoint,
+  validateExternalServiceUrl
 };

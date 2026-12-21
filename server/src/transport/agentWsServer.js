@@ -105,7 +105,7 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
     }
   }
 
-  function dispatchCapability(ws, connectionId, agentId, capability, params = {}) {
+  function dispatchCapability(ws, connectionId, agentId, capability, params = {}, options = {}) {
     return new Promise((resolve, reject) => {
       if (!ws || ws.readyState !== ws.OPEN) {
         const err = new Error('Agent WebSocket transport is unavailable');
@@ -122,13 +122,17 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
       }
 
       const requestId = crypto.randomUUID();
-      const messageStr = JSON.stringify({
+      const envelope = {
         type: 'capability.request',
         requestId,
         agentId,
         capability,
         params
-      });
+      };
+      if (options && options.grant) {
+        envelope.grant = options.grant;
+      }
+      const messageStr = JSON.stringify(envelope);
 
       if (Buffer.byteLength(messageStr, 'utf8') > outboundMaxBytes) {
         const err = new Error('Capability request payload exceeds maximum allowed WebSocket frame size');
@@ -136,6 +140,10 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
         err.code = 'PAYLOAD_TOO_LARGE';
         return reject(err);
       }
+
+      const effectiveTimeoutMs = options && options.timeoutMs
+        ? Math.min(30000, Math.max(1000, Number(options.timeoutMs) || capabilityTimeoutMs))
+        : capabilityTimeoutMs;
 
       const timer = setTimeout(() => {
         if (pendingRequests.has(requestId)) {
@@ -145,7 +153,7 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
           timeoutErr.code = 'AGENT_TIMEOUT';
           reject(timeoutErr);
         }
-      }, capabilityTimeoutMs);
+      }, effectiveTimeoutMs);
       if (typeof timer.unref === 'function') {
         timer.unref();
       }
@@ -240,6 +248,23 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
       });
     }
 
+    if (agentAuthService.isAgentRevoked && agentAuthService.isAgentRevoked(authResult.agentId)) {
+      recordAudit({
+        event: 'agent.ws.rejected',
+        actor: authResult.agentId,
+        role: 'agent',
+        outcome: 'denied',
+        target: WS_AGENT_PATH,
+        status: 403,
+        detail: { code: 'AGENT_REVOKED' }
+      });
+      return writeHttpReject(socket, 403, 'Forbidden', {
+        error: 'Agent Revoked',
+        code: 'AGENT_REVOKED',
+        message: 'Agent credentials have been revoked.'
+      });
+    }
+
     if (!agentRegistry.canAcceptAgentConnection(authResult.agentId)) {
       recordAudit({
         event: 'agent.ws.rejected',
@@ -264,13 +289,16 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
 
   wss.on('connection', (ws, _req, agentId) => {
     const connectionId = crypto.randomUUID();
+    ws.agentId = agentId;
+    ws.connectionId = connectionId;
     ws.isAlive = true;
 
     try {
       agentRegistry.attachWebSocketSession({
         agentId,
         connectionId,
-        dispatchFn: (capability, params) => dispatchCapability(ws, connectionId, agentId, capability, params),
+        dispatchFn: (capability, params, dispatchOptions) =>
+          dispatchCapability(ws, connectionId, agentId, capability, params, dispatchOptions),
         closeFn: (code = 1000, reason = 'Replaced') => {
           try {
             if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) {
@@ -299,12 +327,12 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
     });
 
     ws.on('pong', () => {
-      if (agentRegistry.getActiveWebSocketConnectionId() !== connectionId) return;
+      if (agentRegistry.getActiveWebSocketConnectionId(agentId) !== connectionId) return;
       ws.isAlive = true;
     });
 
     ws.on('message', (rawData) => {
-      if (agentRegistry.getActiveWebSocketConnectionId() !== connectionId) return;
+      if (agentRegistry.getActiveWebSocketConnectionId(agentId) !== connectionId) return;
 
       let parsedJson;
       try {
@@ -342,7 +370,7 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
       if (cleanedUp) return;
       cleanedUp = true;
       rejectPendingForConnection(connectionId, 'Agent WebSocket connection closed', 502, 'AGENT_DISCONNECTED');
-      agentRegistry.detachWebSocketSession(connectionId, reason);
+      agentRegistry.detachWebSocketSession(connectionId, reason, agentId);
       recordAudit({
         event: 'agent.ws.disconnected',
         actor: agentId,
@@ -364,9 +392,9 @@ function attachAgentWebSocketServer(httpServer, options = {}) {
   });
 
   const pingTimer = setInterval(() => {
-    const activeConnId = agentRegistry.getActiveWebSocketConnectionId();
     for (const client of wss.clients) {
-      if (!activeConnId) {
+      const activeConnId = agentRegistry.getActiveWebSocketConnectionId(client.agentId);
+      if (!activeConnId || activeConnId !== client.connectionId) {
         client.terminate();
         continue;
       }

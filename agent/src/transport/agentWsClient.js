@@ -11,7 +11,9 @@
 const fs = require('fs');
 const WebSocket = require('ws');
 const { AgentHmacAuth } = require('../security/hmacAuth');
+const { GrantVerifier } = require('../security/grantVerifier');
 const { executeFileCapability } = require('../filesystem/fileProvider');
+const { executeGitCapability } = require('../git/gitProvider');
 
 const UUID_V4_OR_HEX_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_INBOUND_WS_BYTES = 256 * 1024;
@@ -102,7 +104,12 @@ class AgentWsClient {
     this.identity = identity;
     this.capabilities = capabilities;
     this.hmacAuth = new AgentHmacAuth(config.agentSecret);
+    this.grantVerifier = options.grantVerifier || new GrantVerifier(config.agentSecret, {
+      expectedAgentId: identity?.agentId
+    });
     this.fileExecutor = options.fileExecutor || executeFileCapability;
+    this.gitExecutor = options.gitExecutor || executeGitCapability;
+    this.capabilityExecutor = typeof options.capabilityExecutor === 'function' ? options.capabilityExecutor : null;
     this.onConnectedChange = typeof options.onConnectedChange === 'function' ? options.onConnectedChange : null;
     this.logger = options.logger || console;
 
@@ -149,7 +156,7 @@ class AgentWsClient {
       return;
     }
 
-    const { requestId, agentId, capability, params } = msg;
+    const { requestId, agentId, capability, params, grant } = msg;
     if (typeof requestId !== 'string' || !UUID_V4_OR_HEX_RE.test(requestId)) {
       return;
     }
@@ -172,8 +179,7 @@ class AgentWsClient {
       });
     }
 
-    // Strict capability allowlist enforcement (zero shell or arbitrary OS execution)
-    if (!this.capabilities.hasCapability(capability) || !capability.startsWith('workspace.file.')) {
+    if (!this.capabilities.hasCapability(capability)) {
       return this.sendResponse(ws, {
         requestId,
         success: false,
@@ -183,9 +189,28 @@ class AgentWsClient {
     }
 
     try {
-      const result = await this.fileExecutor(capability, params || {}, {
-        allowedRoots: this.allowedRoots
-      });
+      this.grantVerifier.assertGrantForCapability(capability, params || {}, grant);
+
+      let result;
+      if (capability.startsWith('workspace.file.')) {
+        result = await this.fileExecutor(capability, params || {}, {
+          allowedRoots: this.allowedRoots
+        });
+      } else if (capability.startsWith('workspace.git.')) {
+        result = await this.gitExecutor(capability, params || {}, {
+          allowedRoots: this.allowedRoots
+        });
+      } else if (this.capabilityExecutor) {
+        result = await this.capabilityExecutor(capability, params || {});
+      } else {
+        return this.sendResponse(ws, {
+          requestId,
+          success: false,
+          error: `Capability not supported or enabled: ${capability}`,
+          code: 400
+        });
+      }
+
       this.sendResponse(ws, {
         requestId,
         success: true,
@@ -325,6 +350,7 @@ class AgentWsClient {
     this.ws = null;
     this.connected = false;
     this.hmacAuth.destroy();
+    this.grantVerifier.destroy();
 
     if (!activeWs) return;
 

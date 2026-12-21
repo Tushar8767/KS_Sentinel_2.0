@@ -18,10 +18,27 @@ const { projectStore } = require('./projectStore');
 const { isGatewayPathWithinRoot } = require('./security/pathValidation');
 
 class FileService {
-  constructor(registry = agentRegistry, wsStore = workspaceStore, projStore = projectStore) {
+  constructor(registry = agentRegistry, wsStore = workspaceStore, projStore = projectStore, policyEngine = null) {
     this.agentRegistry = registry;
     this.workspaceStore = wsStore;
     this.projectStore = projStore;
+    this.policyEngine = policyEngine;
+  }
+
+  setPolicyEngine(policyEngine) {
+    this.policyEngine = policyEngine;
+  }
+
+  assertPolicy(capability, workspaceId, projectId, agentId = null) {
+    if (this.policyEngine && typeof this.policyEngine.assertCapabilityAllowed === 'function') {
+      this.policyEngine.assertCapabilityAllowed({
+        capability,
+        source: 'human',
+        workspaceId,
+        projectId,
+        agentId
+      });
+    }
   }
 
   /**
@@ -92,7 +109,8 @@ class FileService {
     return {
       workspaceId: effectiveWorkspaceId,
       projectId: effectiveProjectId,
-      rootPath
+      rootPath,
+      agentId: workspace.agentId || null
     };
   }
 
@@ -100,16 +118,19 @@ class FileService {
    * List directory contents within authorized workspace/project root.
    */
   async listDirectory({ workspaceId, projectId, subPath, offset, limit }) {
-    const { rootPath } = this.resolveAuthorizedRoot(workspaceId, projectId);
+    const resolved = this.resolveAuthorizedRoot(workspaceId, projectId);
+    this.assertPolicy('workspace.file.list', resolved.workspaceId, resolved.projectId, resolved.agentId);
 
     const payload = {
-      rootPath,
+      rootPath: resolved.rootPath,
       subPath: subPath || ''
     };
     if (offset !== undefined) payload.offset = offset;
     if (limit !== undefined) payload.limit = limit;
 
-    const result = await this.agentRegistry.executeCapability('workspace.file.list', payload);
+    const result = await this.agentRegistry.executeCapability('workspace.file.list', payload, {
+      targetAgentId: resolved.agentId
+    });
 
     return result;
   }
@@ -125,11 +146,14 @@ class FileService {
       throw err;
     }
 
-    const { rootPath } = this.resolveAuthorizedRoot(workspaceId, projectId);
+    const resolved = this.resolveAuthorizedRoot(workspaceId, projectId);
+    this.assertPolicy('workspace.file.stat', resolved.workspaceId, resolved.projectId, resolved.agentId);
 
     const result = await this.agentRegistry.executeCapability('workspace.file.stat', {
-      rootPath,
+      rootPath: resolved.rootPath,
       filePath
+    }, {
+      targetAgentId: resolved.agentId
     });
 
     return result;
@@ -146,12 +170,15 @@ class FileService {
       throw err;
     }
 
-    const { rootPath } = this.resolveAuthorizedRoot(workspaceId, projectId);
+    const resolved = this.resolveAuthorizedRoot(workspaceId, projectId);
+    this.assertPolicy('workspace.file.read', resolved.workspaceId, resolved.projectId, resolved.agentId);
 
     const result = await this.agentRegistry.executeCapability('workspace.file.read', {
-      rootPath,
+      rootPath: resolved.rootPath,
       filePath,
       maxBytes
+    }, {
+      targetAgentId: resolved.agentId
     });
 
     return result;

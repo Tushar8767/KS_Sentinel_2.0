@@ -36,6 +36,21 @@ const FILE_CAPABILITIES = [
   }
 ];
 
+const GIT_CAPABILITIES = [
+  { id: 'workspace.git.status', name: 'Workspace Git Status', version: '1.0.0', description: 'Read-only Git repository status', enabled: true },
+  { id: 'workspace.git.diff', name: 'Workspace Git Diff', version: '1.0.0', description: 'Read-only bounded Git diff inspection', enabled: true },
+  { id: 'workspace.git.log', name: 'Workspace Git Log', version: '1.0.0', description: 'Read-only paginated Git commit history', enabled: true },
+  { id: 'workspace.git.branches', name: 'Workspace Git Branches', version: '1.0.0', description: 'Read-only Git branch list', enabled: true },
+  { id: 'workspace.git.remotes', name: 'Workspace Git Remotes', version: '1.0.0', description: 'Read-only Git remotes with credential redaction', enabled: true },
+  { id: 'workspace.git.stage', name: 'Workspace Git Stage', version: '1.0.0', description: 'Stage validated non-sensitive repository paths', enabled: true },
+  { id: 'workspace.git.unstage', name: 'Workspace Git Unstage', version: '1.0.0', description: 'Unstage validated repository paths', enabled: true },
+  { id: 'workspace.git.commit', name: 'Workspace Git Commit', version: '1.0.0', description: 'Create Git commit in authorized repository', enabled: true },
+  { id: 'workspace.git.branch.create', name: 'Workspace Git Branch Create', version: '1.0.0', description: 'Create Git branch in authorized repository', enabled: true },
+  { id: 'workspace.git.checkout', name: 'Workspace Git Checkout', version: '1.0.0', description: 'Switch to existing local Git branch', enabled: true },
+  { id: 'workspace.git.pull', name: 'Workspace Git Pull', version: '1.0.0', description: 'Fast-forward pull from configured Git remote', enabled: true },
+  { id: 'workspace.git.push', name: 'Workspace Git Push', version: '1.0.0', description: 'Non-force push to configured Git remote', enabled: true }
+];
+
 class CapabilityRegistry {
   constructor(options = {}) {
     this.capabilities = new Map();
@@ -52,6 +67,9 @@ class CapabilityRegistry {
     if (options.includeFileCapabilities) {
       this.registerFileCapabilities();
     }
+    if (options.includeGitCapabilities) {
+      this.registerGitCapabilities();
+    }
   }
 
   /**
@@ -59,6 +77,16 @@ class CapabilityRegistry {
    */
   registerFileCapabilities() {
     for (const cap of FILE_CAPABILITIES) {
+      this.registerCapability(cap);
+    }
+    return this;
+  }
+
+  /**
+   * Register Phase 4 P4-4 typed Git capabilities.
+   */
+  registerGitCapabilities() {
+    for (const cap of GIT_CAPABILITIES) {
       this.registerCapability(cap);
     }
     return this;
@@ -107,5 +135,6 @@ class CapabilityRegistry {
 
 module.exports = {
   CapabilityRegistry,
-  FILE_CAPABILITIES
+  FILE_CAPABILITIES,
+  GIT_CAPABILITIES
 };

@@ -146,6 +146,145 @@ const agentDisconnectSchema = z.object({
   timestamp: z.string().max(64).optional()
 });
 
+const policyEvaluateSchema = z.object({
+  capability: z.string().trim().min(1, 'capability is required').max(100),
+  source: z.enum(['human', 'ai']).default('human'),
+  workspaceId: z.string().trim().regex(SAFE_ID_RE, 'Invalid workspaceId').optional(),
+  projectId: z.string().trim().regex(SAFE_ID_RE, 'Invalid projectId').optional(),
+  agentId: z.string().trim().max(64).optional()
+}).strict();
+
+const policyModeUpdateSchema = z.object({
+  mode: z.enum(['standard', 'strict', 'emergency']),
+  reason: z.string().trim().max(256).optional(),
+  stepUpPassword: z.string().min(1).max(256).optional(),
+  password: z.string().min(1).max(256).optional()
+}).strict();
+
+const uuidParamSchema = z.object({
+  id: z.string().trim().uuid('Invalid request UUID')
+});
+
+const brokerListQuerySchema = z.object({
+  status: z.enum(['PENDING_APPROVAL', 'APPROVED', 'EXECUTED', 'REJECTED', 'EXPIRED', 'FAILED']).optional(),
+  agentId: z.string().trim().max(64).optional()
+});
+
+const brokerRequestCreateSchema = z.object({
+  capability: z.string().trim().min(1, 'capability is required').max(100),
+  params: z.record(z.unknown()).optional(),
+  source: z.enum(['human', 'ai']).default('human'),
+  workspaceId: z.string().trim().regex(SAFE_ID_RE, 'Invalid workspaceId').optional(),
+  projectId: z.string().trim().regex(SAFE_ID_RE, 'Invalid projectId').optional(),
+  agentId: z.string().trim().max(64).optional(),
+  reason: z.string().trim().max(256).optional()
+}).strict();
+
+const brokerApproveSchema = z.object({
+  stepUpPassword: z.string().min(1).max(256).optional(),
+  password: z.string().min(1).max(256).optional()
+}).strict();
+
+const brokerRejectSchema = z.object({
+  reason: z.string().trim().max(256).optional()
+}).strict();
+
+const AGENT_SAFE_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
+const agentIdParamSchema = z.object({
+  agentId: z.string().trim().regex(AGENT_SAFE_ID_RE, 'Invalid agentId format')
+});
+
+const machineInfoQuerySchema = z.object({
+  agentId: z.string().trim().regex(AGENT_SAFE_ID_RE, 'Invalid agentId').optional()
+});
+
+const machineEnrollSchema = z.object({
+  agentId: z.string().trim().regex(AGENT_SAFE_ID_RE, 'Invalid agentId format'),
+  agentName: z.string().trim().min(1).max(120).optional(),
+  stepUpPassword: z.string().min(1).max(256).optional(),
+  password: z.string().min(1).max(256).optional()
+}).strict();
+
+const machineRevokeSchema = z.object({
+  reason: z.string().trim().max(256).optional(),
+  stepUpPassword: z.string().min(1).max(256).optional(),
+  password: z.string().min(1).max(256).optional()
+}).strict();
+
+const gitBaseQuerySchema = z.object({
+  workspaceId: z.string().trim().regex(SAFE_ID_RE, 'Invalid workspaceId').optional(),
+  projectId: z.string().trim().regex(SAFE_ID_RE, 'Invalid projectId').optional()
+});
+
+const gitDiffQuerySchema = gitBaseQuerySchema.extend({
+  file: z.string().max(512).optional(),
+  staged: z.preprocess(
+    (v) => (v === 'true' || v === true ? true : (v === 'false' || v === false || v === undefined ? false : v)),
+    z.boolean()
+  ).optional()
+});
+
+const gitLogQuerySchema = gitBaseQuerySchema.extend({
+  offset: z.preprocess(
+    parseOptionalIntParam,
+    z.number().int('offset must be an integer').min(0).optional()
+  ),
+  limit: z.preprocess(
+    parseOptionalIntParam,
+    z.number().int('limit must be an integer').min(1).max(100).optional()
+  )
+});
+
+const gitMutationBase = {
+  workspaceId: z.string().trim().regex(SAFE_ID_RE, 'Invalid workspaceId').optional(),
+  projectId: z.string().trim().regex(SAFE_ID_RE, 'Invalid projectId').optional(),
+  reason: z.string().trim().max(256).optional()
+};
+
+const gitStageSchema = z.object({
+  ...gitMutationBase,
+  files: z.array(z.string().trim().min(1).max(512)).min(1).max(100)
+}).strict();
+
+const gitCommitSchema = z.object({
+  ...gitMutationBase,
+  message: z.string().trim().min(1, 'Commit message is required').max(2000)
+}).strict();
+
+const gitBranchCreateSchema = z.object({
+  ...gitMutationBase,
+  branch: z.string().trim().min(1).max(100),
+  checkout: z.boolean().optional()
+}).strict();
+
+const gitCheckoutSchema = z.object({
+  ...gitMutationBase,
+  branch: z.string().trim().min(1).max(100)
+}).strict();
+
+const gitRemoteSyncSchema = z.object({
+  ...gitMutationBase,
+  remote: z.string().trim().min(1).max(64).optional(),
+  branch: z.string().trim().min(1).max(100).optional()
+}).strict();
+
+const aiContextRefsSchema = z.object({
+  files: z.array(z.string().trim().min(1).max(512)).max(5).optional(),
+  includeGitStatus: z.boolean().optional(),
+  includeGitDiff: z.boolean().optional(),
+  includeGitLog: z.boolean().optional(),
+  includeMachineInfo: z.boolean().optional()
+}).strict();
+
+const aiChatSchema = z.object({
+  prompt: z.string().trim().min(1, 'Prompt is required').max(4000),
+  conversationId: z.string().trim().uuid('Invalid conversationId').optional(),
+  workspaceId: z.string().trim().regex(SAFE_ID_RE, 'Invalid workspaceId').optional(),
+  projectId: z.string().trim().regex(SAFE_ID_RE, 'Invalid projectId').optional(),
+  contextRefs: aiContextRefsSchema.optional()
+}).strict();
+
 function formatZodError(error) {
   const first = error.issues && error.issues[0];
   if (!first) return 'Invalid request input.';
@@ -211,6 +350,26 @@ module.exports = {
   agentRegisterSchema,
   agentHeartbeatSchema,
   agentDisconnectSchema,
+  policyEvaluateSchema,
+  policyModeUpdateSchema,
+  uuidParamSchema,
+  brokerListQuerySchema,
+  brokerRequestCreateSchema,
+  brokerApproveSchema,
+  brokerRejectSchema,
+  agentIdParamSchema,
+  machineInfoQuerySchema,
+  machineEnrollSchema,
+  machineRevokeSchema,
+  gitBaseQuerySchema,
+  gitDiffQuerySchema,
+  gitLogQuerySchema,
+  gitStageSchema,
+  gitCommitSchema,
+  gitBranchCreateSchema,
+  gitCheckoutSchema,
+  gitRemoteSyncSchema,
+  aiChatSchema,
   validateBody,
   validateQuery,
   validateParams

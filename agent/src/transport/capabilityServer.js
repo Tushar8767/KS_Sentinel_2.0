@@ -8,13 +8,19 @@
 
 const http = require('http');
 const { executeFileCapability } = require('../filesystem/fileProvider');
+const { executeGitCapability } = require('../git/gitProvider');
 const { AgentHmacAuth } = require('../security/hmacAuth');
+const { GrantVerifier } = require('../security/grantVerifier');
 
 class CapabilityServer {
   constructor(agentId, capabilities, options = {}) {
     this.agentId = agentId;
     this.capabilities = capabilities;
     this.hmacAuth = new AgentHmacAuth(options.agentSecret);
+    this.grantVerifier = options.grantVerifier || new GrantVerifier(options.agentSecret, {
+      expectedAgentId: agentId
+    });
+    this.capabilityExecutor = typeof options.capabilityExecutor === 'function' ? options.capabilityExecutor : null;
     this.allowedRoots = options.allowedRoots;
     this.server = null;
     this.port = null;
@@ -49,6 +55,7 @@ class CapabilityServer {
    */
   stop() {
     this.hmacAuth.destroy();
+    this.grantVerifier.destroy();
     return new Promise((resolve) => {
       if (!this.server) return resolve();
       this.server.close(() => {
@@ -109,7 +116,7 @@ class CapabilityServer {
         }
 
         const payload = JSON.parse(rawBodyBuf.toString('utf8') || '{}');
-        const { agentId, capability, params } = payload;
+        const { agentId, capability, params, grant } = payload;
 
         if (agentId !== this.agentId) {
           res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -131,11 +138,19 @@ class CapabilityServer {
           return res.end(JSON.stringify({ success: false, error: `Capability not registered or enabled: ${capability}`, code: 400 }));
         }
 
+        this.grantVerifier.assertGrantForCapability(capability, params || {}, grant);
+
         let result = null;
         if (capability.startsWith('workspace.file.')) {
           result = await executeFileCapability(capability, params, {
             allowedRoots: this.allowedRoots
           });
+        } else if (capability.startsWith('workspace.git.')) {
+          result = await executeGitCapability(capability, params || {}, {
+            allowedRoots: this.allowedRoots
+          });
+        } else if (this.capabilityExecutor) {
+          result = await this.capabilityExecutor(capability, params || {});
         } else {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ success: false, error: `Execution handler not implemented for: ${capability}`, code: 400 }));

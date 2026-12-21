@@ -11,11 +11,36 @@
  */
 
 const crypto = require('crypto');
+const { parseAgentCredentialsMap } = require('./agentCredentialStore');
 
 const DEFAULT_MAX_SKEW_MS = 60 * 1000;
+const DEFAULT_GRANT_TTL_MS = 15 * 1000;
+const MAX_GRANT_TTL_MS = 30 * 1000;
 const AGENT_ID_REGEX = /^[A-Za-z0-9._-]{1,64}$/;
 const NONCE_REGEX = /^[A-Za-z0-9_-]{16,128}$/;
 const HEX_SHA256_REGEX = /^[0-9a-f]{64}$/i;
+
+function stableStringify(value) {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? 'null' : stableStringify(item))).join(',')}]`;
+  }
+  const keys = Object.keys(value)
+    .filter((k) => value[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+}
+
+function computeParamsHash(params = {}) {
+  const normalized = params && typeof params === 'object' ? params : {};
+  return crypto.createHash('sha256').update(stableStringify(normalized)).digest('hex');
+}
+
+function buildGrantCanonicalString({ grantId, agentId, capability, paramsHash, actor, exp }) {
+  return `grant.${grantId}.${agentId}.${capability}.${paramsHash}.${actor}.${exp}`;
+}
 
 function computePayloadSha256(rawBody) {
   if (Buffer.isBuffer(rawBody)) {
@@ -51,6 +76,11 @@ class AgentAuthService {
       ? rawSecret.trim()
       : null;
 
+    const rawPerAgent = config.agentCredentials !== undefined ? config.agentCredentials : process.env.AGENT_CREDENTIALS;
+    this.perAgentSecrets = parseAgentCredentialsMap(rawPerAgent);
+    this.credentialStore = config.agentCredentialStore || null;
+    this.multiAgentOverride = config.multiAgent === true;
+
     const rawAllowed = config.allowedAgentIds !== undefined
       ? config.allowedAgentIds
       : process.env.ALLOWED_AGENT_IDS;
@@ -69,8 +99,49 @@ class AgentAuthService {
     }
   }
 
+  setCredentialStore(credentialStore) {
+    this.credentialStore = credentialStore;
+  }
+
+  isAgentRevoked(agentId) {
+    return Boolean(this.credentialStore && this.credentialStore.isRevoked(agentId));
+  }
+
+  getSecretForAgent(agentId) {
+    const cleanId = String(agentId || '').trim();
+    if (!cleanId) return null;
+    if (this.isAgentRevoked(cleanId)) return null;
+
+    if (this.credentialStore) {
+      const storeSecret = this.credentialStore.getSecretForAgent(cleanId);
+      if (storeSecret) return storeSecret;
+    }
+
+    if (this.perAgentSecrets.has(cleanId)) {
+      return this.perAgentSecrets.get(cleanId);
+    }
+
+    // Never fall back to global AGENT_SECRET if per-agent credentials exist in config/store for multi-agent separation
+    if (this.perAgentSecrets.size > 0 || (this.credentialStore && this.credentialStore.hasPerAgentCredentials())) {
+      return null;
+    }
+
+    return this.secret;
+  }
+
+  isMultiAgentEnabled() {
+    if (this.multiAgentOverride) return true;
+    if (this.perAgentSecrets.size > 0) return true;
+    if (this.credentialStore && this.credentialStore.hasPerAgentCredentials()) return true;
+    return false;
+  }
+
   isConfigured() {
-    return Boolean(this.secret);
+    return Boolean(
+      this.secret ||
+      this.perAgentSecrets.size > 0 ||
+      (this.credentialStore && this.credentialStore.hasPerAgentCredentials())
+    );
   }
 
   pruneExpiredNonces() {
@@ -129,6 +200,25 @@ class AgentAuthService {
       };
     }
 
+    if (this.isAgentRevoked(agentId)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'AGENT_REVOKED',
+        message: 'Agent credentials have been revoked.'
+      };
+    }
+
+    const agentSecret = this.getSecretForAgent(agentId);
+    if (!agentSecret) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'AGENT_CREDENTIALS_UNKNOWN',
+        message: 'No active credentials configured for this Agent ID.'
+      };
+    }
+
     const now = this.nowFn();
     const tsNum = Number(timestamp);
     if (!Number.isFinite(tsNum) || Math.abs(now - tsNum) > this.maxSkewMs) {
@@ -152,7 +242,7 @@ class AgentAuthService {
     const requestPath = (req.originalUrl || req.url || '').split('?')[0];
     const rawBody = req.rawBody !== undefined ? req.rawBody : JSON.stringify(req.body || {});
     const expectedSig = signHmac({
-      secret: this.secret,
+      secret: agentSecret,
       timestamp,
       nonce,
       method: req.method,
@@ -187,13 +277,14 @@ class AgentAuthService {
   }
 
   signGatewayRequest({ agentId, method = 'POST', requestPath = '/api/capability/execute', rawBody = '' }) {
-    if (!this.isConfigured()) {
-      throw new Error('Cannot sign Gateway request: AGENT_SECRET is not configured.');
+    const secret = this.getSecretForAgent(agentId);
+    if (!secret) {
+      throw new Error(`Cannot sign Gateway request: no active credential configured for agent '${agentId}'.`);
     }
     const timestamp = String(this.nowFn());
     const nonce = crypto.randomBytes(16).toString('hex');
     const signature = signHmac({
-      secret: this.secret,
+      secret,
       timestamp,
       nonce,
       method,
@@ -206,6 +297,42 @@ class AgentAuthService {
       'X-Gateway-Timestamp': timestamp,
       'X-Gateway-Nonce': nonce,
       'X-Gateway-Signature': signature
+    };
+  }
+
+  signExecutionGrant({ agentId, capability, params = {}, actor = 'operator', ttlMs = DEFAULT_GRANT_TTL_MS }) {
+    const targetAgentId = String(agentId || '').trim();
+    const secret = this.getSecretForAgent(targetAgentId);
+    if (!secret) {
+      throw new Error(`Cannot sign execution grant: no active credential configured for agent '${targetAgentId}'.`);
+    }
+    if (!targetAgentId || !capability || typeof capability !== 'string') {
+      throw new Error('Cannot sign execution grant: valid agentId and capability are required.');
+    }
+
+    const safeTtl = Math.max(1000, Math.min(MAX_GRANT_TTL_MS, Number(ttlMs) || DEFAULT_GRANT_TTL_MS));
+    const grantId = crypto.randomUUID();
+    const exp = this.nowFn() + safeTtl;
+    const safeActor = String(actor || 'operator');
+    const paramsHash = computeParamsHash(params);
+    const canonical = buildGrantCanonicalString({
+      grantId,
+      agentId: targetAgentId,
+      capability,
+      paramsHash,
+      actor: safeActor,
+      exp
+    });
+    const sig = crypto.createHmac('sha256', secret).update(canonical).digest('hex');
+
+    return {
+      grantId,
+      agentId: targetAgentId,
+      capability,
+      paramsHash,
+      actor: safeActor,
+      exp,
+      sig
     };
   }
 
@@ -238,5 +365,8 @@ module.exports = {
   createAgentAuthMiddleware,
   buildCanonicalString,
   signHmac,
-  computePayloadSha256
+  computePayloadSha256,
+  stableStringify,
+  computeParamsHash,
+  buildGrantCanonicalString
 };

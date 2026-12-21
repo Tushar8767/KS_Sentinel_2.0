@@ -36,7 +36,8 @@ function getAllowedOriginsForRequest(req) {
   return allowed;
 }
 
-function createAuthMiddleware(authService) {
+function createAuthMiddleware(authService, options = {}) {
+  const auditLogger = options.auditLogger || null;
   /**
    * Require a valid, non-expired operator session cookie.
    */
@@ -110,9 +111,78 @@ function createAuthMiddleware(authService) {
     next();
   }
 
+  /**
+   * Verify fresh operator password re-entry for HIGH-risk or policy-critical actions.
+   */
+  function requireStepUpAuth(req, res, next) {
+    const stepUpPassword = req.body?.stepUpPassword ?? req.body?.password;
+    if (typeof stepUpPassword !== 'string' || stepUpPassword.length === 0) {
+      if (auditLogger && typeof auditLogger.record === 'function') {
+        auditLogger.record({
+          event: 'auth.stepup.failure',
+          actor: req.auth?.username || 'operator',
+          role: 'operator',
+          outcome: 'denied',
+          target: req.originalUrl || req.path || null,
+          status: 401,
+          detail: { code: 'STEP_UP_REQUIRED' }
+        });
+      }
+      return res.status(401).json({
+        error: 'Step-Up Authentication Required',
+        code: 'STEP_UP_REQUIRED',
+        message: 'Operator password re-entry is required for this operation.'
+      });
+    }
+
+    let verified = false;
+    try {
+      verified = authService.authenticate(req.auth?.username || authService.username, stepUpPassword);
+    } catch (err) {
+      return res.status(err.status || 503).json({
+        error: 'Authentication Unavailable',
+        code: err.code || 'AUTH_UNAVAILABLE',
+        message: err.message
+      });
+    }
+
+    if (!verified) {
+      if (auditLogger && typeof auditLogger.record === 'function') {
+        auditLogger.record({
+          event: 'auth.stepup.failure',
+          actor: req.auth?.username || 'operator',
+          role: 'operator',
+          outcome: 'denied',
+          target: req.originalUrl || req.path || null,
+          status: 401,
+          detail: { code: 'INVALID_CREDENTIALS' }
+        });
+      }
+      return res.status(401).json({
+        error: 'Step-Up Authentication Failed',
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid operator password.'
+      });
+    }
+
+    if (auditLogger && typeof auditLogger.record === 'function') {
+      auditLogger.record({
+        event: 'auth.stepup.success',
+        actor: req.auth?.username || 'operator',
+        role: 'operator',
+        outcome: 'success',
+        target: req.originalUrl || req.path || null,
+        status: 200
+      });
+    }
+    req.stepUpVerified = true;
+    next();
+  }
+
   return {
     requireOperatorAuth,
-    requireCsrfSafeOrigin
+    requireCsrfSafeOrigin,
+    requireStepUpAuth
   };
 }
 

@@ -133,13 +133,13 @@ class WorkspaceStore {
    */
   enrichWithAgentStatus(ws) {
     if (!ws) return null;
-    const agentStatus = this.agentRegistry ? this.agentRegistry.getStatus() : { connected: false, state: 'NOT_CONNECTED' };
-    
-    // Check if the workspace is associated with the active agent
+    const agentStatus = this.agentRegistry
+      ? this.agentRegistry.getStatus(ws.agentId || null)
+      : { connected: false, state: 'NOT_CONNECTED' };
+
     const isAssociated = Boolean(
       (ws.agentId && agentStatus.agent && ws.agentId === agentStatus.agent.agentId) ||
-      (!ws.agentId && agentStatus.agent) ||
-      (ws.agentId === 'sentinel-local-agent-01')
+      (!ws.agentId && agentStatus.agent)
     );
     const isAgentConnected = agentStatus.connected;
 
@@ -216,12 +216,19 @@ class WorkspaceStore {
     const now = new Date().toISOString();
     const id = `ws_${crypto.randomBytes(6).toString('hex')}`;
 
-    // If agentId is not specified, check if an agent is currently connected and bind by default
+    // Auto-bind only when unambiguous (single connected agent); multi-agent deployments require explicit agentId
     let boundAgentId = agentId ? String(agentId).trim() : null;
     if (!boundAgentId && this.agentRegistry) {
-      const currentStatus = this.agentRegistry.getStatus();
-      if (currentStatus.connected && currentStatus.agent) {
-        boundAgentId = currentStatus.agent.agentId;
+      const connectedMachines = typeof this.agentRegistry.listMachines === 'function'
+        ? this.agentRegistry.listMachines().filter((m) => m.connected)
+        : [];
+      if (connectedMachines.length === 1) {
+        boundAgentId = connectedMachines[0].agentId;
+      } else if (connectedMachines.length === 0) {
+        const currentStatus = this.agentRegistry.getStatus();
+        if (currentStatus.connected && currentStatus.agent) {
+          boundAgentId = currentStatus.agent.agentId;
+        }
       }
     }
 
