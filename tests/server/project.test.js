@@ -8,31 +8,30 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const app = require('../../server/src/app');
 const { ProjectStore } = require('../../server/src/projectStore');
+const { createIsolatedTestContext } = require('./testHelpers');
 
 test('Server Gateway Project Management & Persistence (Module 6)', async (t) => {
-  const server = app.listen(0);
-  const port = server.address().port;
-  const baseUrl = `http://localhost:${port}`;
+  const ctx = await createIsolatedTestContext();
+  const baseUrl = ctx.baseUrl;
+  const cookie = await ctx.loginAsOperator();
 
-  t.after(async () => {
-    // Reset to default workspace and default project
-    try {
-      await fetch(`${baseUrl}/api/workspaces/ws_default_01/open`, { method: 'POST' });
-      await fetch(`${baseUrl}/api/projects/proj_default_01/open`, { method: 'POST' });
-    } catch {}
-    server.close();
+  t.after(() => {
+    ctx.cleanup();
   });
 
   let createdProjectId = null;
   let testWorkspaceId = null;
 
   await t.test('GET /api/projects returns project list with seeded default project', async () => {
-    // Ensure default workspace is active
-    await fetch(`${baseUrl}/api/workspaces/ws_default_01/open`, { method: 'POST' });
+    await fetch(`${baseUrl}/api/workspaces/ws_default_01/open`, {
+      method: 'POST',
+      headers: { Cookie: cookie }
+    });
 
-    const res = await fetch(`${baseUrl}/api/projects?workspaceId=ws_default_01`);
+    const res = await fetch(`${baseUrl}/api/projects?workspaceId=ws_default_01`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.ok(Array.isArray(data.projects));
@@ -45,10 +44,14 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
   });
 
   await t.test('GET /api/projects/active returns current active project', async () => {
-    // Ensure default project is active as baseline
-    await fetch(`${baseUrl}/api/projects/proj_default_01/open`, { method: 'POST' });
+    await fetch(`${baseUrl}/api/projects/proj_default_01/open`, {
+      method: 'POST',
+      headers: { Cookie: cookie }
+    });
 
-    const res = await fetch(`${baseUrl}/api/projects/active?workspaceId=ws_default_01`);
+    const res = await fetch(`${baseUrl}/api/projects/active?workspaceId=ws_default_01`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.active, true);
@@ -71,7 +74,7 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
 
     const res = await fetch(`${baseUrl}/api/projects`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify(payload)
     });
 
@@ -87,51 +90,55 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
   });
 
   await t.test('POST /api/projects rejects invalid project names', async () => {
-    // Missing name
     const res1 = await fetch(`${baseUrl}/api/projects`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({ workspaceId: 'ws_default_01', description: 'No name' })
     });
     assert.equal(res1.status, 400);
     const err1 = await res1.json();
     assert.ok(err1.message.includes('required'));
 
-    // Empty whitespace name
     const res2 = await fetch(`${baseUrl}/api/projects`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({ workspaceId: 'ws_default_01', name: '   ' })
     });
     assert.equal(res2.status, 400);
 
-    // Excessive name length
     const res3 = await fetch(`${baseUrl}/api/projects`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({ workspaceId: 'ws_default_01', name: 'x'.repeat(85) })
     });
     assert.equal(res3.status, 400);
   });
 
-  await t.test('POST /api/projects rejects path traversal attempts in rootPath', async () => {
-    const res = await fetch(`${baseUrl}/api/projects`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        workspaceId: 'ws_default_01',
-        name: 'Traversal Exploit Attempt',
-        rootPath: 'C:\\Users\\admin\\..\\..\\Windows\\System32'
-      })
-    });
-    assert.equal(res.status, 400);
-    const err = await res.json();
-    assert.ok(err.message.includes('traversal'));
+  await t.test('POST /api/projects rejects path traversal, drive roots, and paths outside parent workspace', async () => {
+    const invalidProjectRoots = [
+      'C:\\Users\\admin\\..\\..\\Windows\\System32',
+      'C:\\',
+      'D:\\outside\\workspace\\root'
+    ];
+    for (const rootPath of invalidProjectRoots) {
+      const res = await fetch(`${baseUrl}/api/projects`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          workspaceId: 'ws_default_01',
+          name: 'Traversal Exploit Attempt',
+          rootPath
+        })
+      });
+      assert.equal(res.status, 400, `Expected 400 for project rootPath: ${rootPath}`);
+    }
   });
 
   await t.test('GET /api/projects/:id returns project by id', async () => {
     assert.ok(createdProjectId);
-    const res = await fetch(`${baseUrl}/api/projects/${createdProjectId}`);
+    const res = await fetch(`${baseUrl}/api/projects/${createdProjectId}`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.id, createdProjectId);
@@ -139,14 +146,17 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
   });
 
   await t.test('GET /api/projects/:id returns 404 for unknown id', async () => {
-    const res = await fetch(`${baseUrl}/api/projects/proj_non_existent`);
+    const res = await fetch(`${baseUrl}/api/projects/proj_non_existent`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 404);
   });
 
   await t.test('POST /api/projects/:id/open activates project and switches active', async () => {
     assert.ok(createdProjectId);
     const res = await fetch(`${baseUrl}/api/projects/${createdProjectId}/open`, {
-      method: 'POST'
+      method: 'POST',
+      headers: { Cookie: cookie }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
@@ -154,8 +164,9 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
     assert.equal(data.status, 'ACTIVE');
     assert.equal(data.isActive, true);
 
-    // Verify GET /api/projects/active reflects new active project
-    const activeRes = await fetch(`${baseUrl}/api/projects/active?workspaceId=ws_default_01`);
+    const activeRes = await fetch(`${baseUrl}/api/projects/active?workspaceId=ws_default_01`, {
+      headers: { Cookie: cookie }
+    });
     const activeData = await activeRes.json();
     assert.equal(activeData.project.id, createdProjectId);
   });
@@ -163,14 +174,16 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
   await t.test('POST /api/projects/:id/close closes active project', async () => {
     assert.ok(createdProjectId);
     const res = await fetch(`${baseUrl}/api/projects/${createdProjectId}/close`, {
-      method: 'POST'
+      method: 'POST',
+      headers: { Cookie: cookie }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.status, 'CLOSED');
 
-    // Verify GET /api/projects/active now returns no active project
-    const activeRes = await fetch(`${baseUrl}/api/projects/active?workspaceId=ws_default_01`);
+    const activeRes = await fetch(`${baseUrl}/api/projects/active?workspaceId=ws_default_01`, {
+      headers: { Cookie: cookie }
+    });
     const activeData = await activeRes.json();
     assert.equal(activeData.active, false);
   });
@@ -178,7 +191,8 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
   await t.test('POST /api/projects/:id/activate reactivates project', async () => {
     assert.ok(createdProjectId);
     const res = await fetch(`${baseUrl}/api/projects/${createdProjectId}/activate`, {
-      method: 'POST'
+      method: 'POST',
+      headers: { Cookie: cookie }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
@@ -189,7 +203,7 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
     assert.ok(createdProjectId);
     const res = await fetch(`${baseUrl}/api/projects/${createdProjectId}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
         name: 'Sentinel Agent Subsystem Renamed',
         description: 'Updated description for subsystem'
@@ -204,23 +218,24 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
   await t.test('DELETE /api/projects/:id deletes project safely', async () => {
     assert.ok(createdProjectId);
     const res = await fetch(`${baseUrl}/api/projects/${createdProjectId}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: { Cookie: cookie }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.deleted, true);
     assert.equal(data.id, createdProjectId);
 
-    // Verify 404 when fetching deleted project
-    const checkRes = await fetch(`${baseUrl}/api/projects/${createdProjectId}`);
+    const checkRes = await fetch(`${baseUrl}/api/projects/${createdProjectId}`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(checkRes.status, 404);
   });
 
   await t.test('Workspace Isolation: Projects in Workspace A do not leak into Workspace B', async () => {
-    // 1. Create temporary Workspace B
     const wsRes = await fetch(`${baseUrl}/api/workspaces`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
         name: 'Workspace Beta Isolation Test',
         rootPath: 'D:\\isolated\\beta'
@@ -229,10 +244,9 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
     const wsData = await wsRes.json();
     testWorkspaceId = wsData.id;
 
-    // 2. Create Project in Workspace B
     const projRes = await fetch(`${baseUrl}/api/projects`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
         workspaceId: testWorkspaceId,
         name: 'Beta Project Isolated'
@@ -241,12 +255,14 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
     const projData = await projRes.json();
     const betaProjId = projData.id;
 
-    // 3. Query Workspace A projects — should NOT contain Beta Project
-    const listA = await fetch(`${baseUrl}/api/projects?workspaceId=ws_default_01`).then((r) => r.json());
+    const listA = await fetch(`${baseUrl}/api/projects?workspaceId=ws_default_01`, {
+      headers: { Cookie: cookie }
+    }).then((r) => r.json());
     assert.ok(!listA.projects.some((p) => p.id === betaProjId));
 
-    // 4. Query Workspace B projects — SHOULD contain Beta Project and NOT contain Default Project
-    const listB = await fetch(`${baseUrl}/api/projects?workspaceId=${testWorkspaceId}`).then((r) => r.json());
+    const listB = await fetch(`${baseUrl}/api/projects?workspaceId=${testWorkspaceId}`, {
+      headers: { Cookie: cookie }
+    }).then((r) => r.json());
     assert.ok(listB.projects.some((p) => p.id === betaProjId));
     assert.ok(!listB.projects.some((p) => p.id === 'proj_default_01'));
   });
@@ -254,12 +270,15 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
   await t.test('Cascading Deletion: Deleting workspace removes its associated projects', async () => {
     assert.ok(testWorkspaceId);
 
-    // Delete Workspace B
-    const delRes = await fetch(`${baseUrl}/api/workspaces/${testWorkspaceId}`, { method: 'DELETE' });
+    const delRes = await fetch(`${baseUrl}/api/workspaces/${testWorkspaceId}`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie }
+    });
     assert.equal(delRes.status, 200);
 
-    // Verify projects for Workspace B are now empty
-    const listRes = await fetch(`${baseUrl}/api/projects?workspaceId=${testWorkspaceId}`);
+    const listRes = await fetch(`${baseUrl}/api/projects?workspaceId=${testWorkspaceId}`, {
+      headers: { Cookie: cookie }
+    });
     const listData = await listRes.json();
     assert.equal(listData.total, 0);
     assert.equal(listData.projects.length, 0);
@@ -277,10 +296,8 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
       });
       store1.openProject(proj.id);
 
-      // Verify file was written
       assert.ok(fs.existsSync(tempFile));
 
-      // Reload in fresh store instance
       const store2 = new ProjectStore(tempFile);
       const reloaded = store2.getProject(proj.id);
       assert.ok(reloaded);
@@ -304,9 +321,10 @@ test('Server Gateway Project Management & Persistence (Module 6)', async (t) => 
     ];
 
     for (const ep of forbiddenEndpoints) {
-      const res = await fetch(`${baseUrl}${ep}`);
+      const res = await fetch(`${baseUrl}${ep}`, {
+        headers: { Cookie: cookie }
+      });
       assert.equal(res.status, 404, `Endpoint ${ep} should return 404 Not Found`);
     }
   });
 });
-

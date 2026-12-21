@@ -11,6 +11,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { eventBus, EventTypes } from '../../events/eventBus';
+import { apiFetch } from '../../auth/apiClient';
 import './projects.css';
 
 export default function ProjectManager() {
@@ -40,7 +41,7 @@ export default function ProjectManager() {
       setError(null);
 
       // 1. Get active workspace
-      const wsRes = await fetch('/api/workspaces/active');
+      const wsRes = await apiFetch('/api/workspaces/active');
       if (!wsRes.ok) throw new Error(`Workspace query failed (${wsRes.status})`);
       const wsData = await wsRes.json();
 
@@ -49,7 +50,7 @@ export default function ProjectManager() {
         const wsId = wsData.workspace.id;
 
         // 2. Fetch projects for this workspace
-        const projRes = await fetch(`/api/projects?workspaceId=${encodeURIComponent(wsId)}`);
+        const projRes = await apiFetch(`/api/projects?workspaceId=${encodeURIComponent(wsId)}`);
         if (!projRes.ok) throw new Error(`Project query failed (${projRes.status})`);
         const projData = await projRes.json();
 
@@ -100,7 +101,7 @@ export default function ProjectManager() {
   const handleActivate = async (id) => {
     try {
       setError(null);
-      const res = await fetch(`/api/projects/${id}/open`, { method: 'POST' });
+      const res = await apiFetch(`/api/projects/${id}/open`, { method: 'POST' });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || `Failed to activate project (${res.status})`);
@@ -128,7 +129,7 @@ export default function ProjectManager() {
   const handleClose = async (id) => {
     try {
       setError(null);
-      const res = await fetch(`/api/projects/${id}/close`, { method: 'POST' });
+      const res = await apiFetch(`/api/projects/${id}/close`, { method: 'POST' });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || `Failed to close project (${res.status})`);
@@ -158,7 +159,7 @@ export default function ProjectManager() {
     if (!window.confirm(`Are you sure you want to delete project "${name}"?`)) return;
     try {
       setError(null);
-      const res = await fetch(`/api/projects/${id}`, { method: 'DELETE' });
+      const res = await apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || `Failed to delete project (${res.status})`);
@@ -204,7 +205,7 @@ export default function ProjectManager() {
         }
       };
 
-      const res = await fetch('/api/projects', {
+      const res = await apiFetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

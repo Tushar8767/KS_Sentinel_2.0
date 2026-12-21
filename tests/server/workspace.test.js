@@ -8,28 +8,29 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const app = require('../../server/src/app');
 const { WorkspaceStore } = require('../../server/src/workspaceStore');
+const { createIsolatedTestContext } = require('./testHelpers');
 
 test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) => {
-  const server = app.listen(0);
-  const port = server.address().port;
-  const baseUrl = `http://localhost:${port}`;
+  const ctx = await createIsolatedTestContext();
+  const baseUrl = ctx.baseUrl;
+  const cookie = await ctx.loginAsOperator();
 
-  t.after(async () => {
-    try {
-      await fetch(`${baseUrl}/api/workspaces/ws_default_01/open`, { method: 'POST' });
-    } catch {}
-    server.close();
+  t.after(() => {
+    ctx.cleanup();
   });
 
   let createdWorkspaceId = null;
 
   await t.test('GET /api/workspaces returns workspace list with default seeded workspace', async () => {
-    // Ensure default workspace is activated as baseline
-    await fetch(`${baseUrl}/api/workspaces/ws_default_01/open`, { method: 'POST' });
+    await fetch(`${baseUrl}/api/workspaces/ws_default_01/open`, {
+      method: 'POST',
+      headers: { Cookie: cookie }
+    });
 
-    const res = await fetch(`${baseUrl}/api/workspaces`);
+    const res = await fetch(`${baseUrl}/api/workspaces`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.ok(Array.isArray(data.workspaces));
@@ -38,7 +39,9 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
   });
 
   await t.test('GET /api/workspaces/active returns active workspace details', async () => {
-    const res = await fetch(`${baseUrl}/api/workspaces/active`);
+    const res = await fetch(`${baseUrl}/api/workspaces/active`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.active, true);
@@ -55,7 +58,7 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
 
     const res = await fetch(`${baseUrl}/api/workspaces`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify(payload)
     });
 
@@ -71,50 +74,55 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
   });
 
   await t.test('POST /api/workspaces rejects invalid workspace names', async () => {
-    // Missing name
     const res1 = await fetch(`${baseUrl}/api/workspaces`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({ description: 'No name' })
     });
     assert.equal(res1.status, 400);
     const err1 = await res1.json();
     assert.ok(err1.message.includes('required'));
 
-    // Empty whitespace name
     const res2 = await fetch(`${baseUrl}/api/workspaces`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({ name: '   ' })
     });
     assert.equal(res2.status, 400);
 
-    // Excessive name length
     const res3 = await fetch(`${baseUrl}/api/workspaces`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({ name: 'a'.repeat(90) })
     });
     assert.equal(res3.status, 400);
   });
 
-  await t.test('POST /api/workspaces rejects path traversal attempts in rootPath', async () => {
-    const res = await fetch(`${baseUrl}/api/workspaces`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Exploit Attempt',
-        rootPath: 'C:\\Users\\victim\\..\\..\\Windows\\System32'
-      })
-    });
-    assert.equal(res.status, 400);
-    const err = await res.json();
-    assert.ok(err.message.includes('traversal'));
+  await t.test('POST /api/workspaces rejects path traversal attempts, drive roots, and relative paths in rootPath', async () => {
+    const invalidRoots = [
+      'C:\\Users\\victim\\..\\..\\Windows\\System32',
+      'C:\\',
+      './relative/workspace',
+      '\\\\evil-server\\share'
+    ];
+    for (const rootPath of invalidRoots) {
+      const res = await fetch(`${baseUrl}/api/workspaces`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Exploit Attempt',
+          rootPath
+        })
+      });
+      assert.equal(res.status, 400, `Expected 400 for rootPath: ${rootPath}`);
+    }
   });
 
   await t.test('GET /api/workspaces/:id returns workspace by id', async () => {
     assert.ok(createdWorkspaceId);
-    const res = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}`);
+    const res = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.id, createdWorkspaceId);
@@ -122,14 +130,17 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
   });
 
   await t.test('GET /api/workspaces/:id returns 404 for unknown id', async () => {
-    const res = await fetch(`${baseUrl}/api/workspaces/ws_non_existent`);
+    const res = await fetch(`${baseUrl}/api/workspaces/ws_non_existent`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 404);
   });
 
   await t.test('POST /api/workspaces/:id/open activates workspace and switches active', async () => {
     assert.ok(createdWorkspaceId);
     const res = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}/open`, {
-      method: 'POST'
+      method: 'POST',
+      headers: { Cookie: cookie }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
@@ -137,8 +148,9 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
     assert.equal(data.status, 'ACTIVE');
     assert.equal(data.isActive, true);
 
-    // Verify GET /api/workspaces/active reflects new active workspace
-    const activeRes = await fetch(`${baseUrl}/api/workspaces/active`);
+    const activeRes = await fetch(`${baseUrl}/api/workspaces/active`, {
+      headers: { Cookie: cookie }
+    });
     const activeData = await activeRes.json();
     assert.equal(activeData.workspace.id, createdWorkspaceId);
   });
@@ -146,14 +158,16 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
   await t.test('POST /api/workspaces/:id/close closes active workspace', async () => {
     assert.ok(createdWorkspaceId);
     const res = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}/close`, {
-      method: 'POST'
+      method: 'POST',
+      headers: { Cookie: cookie }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.status, 'CLOSED');
 
-    // Verify GET /api/workspaces/active now returns no active workspace
-    const activeRes = await fetch(`${baseUrl}/api/workspaces/active`);
+    const activeRes = await fetch(`${baseUrl}/api/workspaces/active`, {
+      headers: { Cookie: cookie }
+    });
     const activeData = await activeRes.json();
     assert.equal(activeData.active, false);
   });
@@ -161,7 +175,8 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
   await t.test('POST /api/workspaces/:id/activate reactivates workspace', async () => {
     assert.ok(createdWorkspaceId);
     const res = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}/activate`, {
-      method: 'POST'
+      method: 'POST',
+      headers: { Cookie: cookie }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
@@ -172,7 +187,7 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
     assert.ok(createdWorkspaceId);
     const res = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
         name: 'Project Alpha Renamed',
         description: 'Updated description'
@@ -187,15 +202,17 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
   await t.test('DELETE /api/workspaces/:id deletes workspace safely', async () => {
     assert.ok(createdWorkspaceId);
     const res = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: { Cookie: cookie }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.deleted, true);
     assert.equal(data.id, createdWorkspaceId);
 
-    // Verify 404 when fetching deleted workspace
-    const checkRes = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}`);
+    const checkRes = await fetch(`${baseUrl}/api/workspaces/${createdWorkspaceId}`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(checkRes.status, 404);
   });
 
@@ -210,10 +227,8 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
       });
       store1.openWorkspace(ws.id);
 
-      // Verify file was written
       assert.ok(fs.existsSync(tempFile));
 
-      // Reload in fresh store instance
       const store2 = new WorkspaceStore(tempFile);
       const reloaded = store2.getWorkspace(ws.id);
       assert.ok(reloaded);
@@ -237,9 +252,10 @@ test('Server Gateway Workspace Management & Persistence (Module 5)', async (t) =
     ];
 
     for (const ep of forbiddenEndpoints) {
-      const res = await fetch(`${baseUrl}${ep}`);
+      const res = await fetch(`${baseUrl}${ep}`, {
+        headers: { Cookie: cookie }
+      });
       assert.equal(res.status, 404, `Endpoint ${ep} should return 404 Not Found`);
     }
   });
 });
-

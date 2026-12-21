@@ -1,5 +1,5 @@
 /**
- * KS Sentinel 2.0 — File Manager Styles
+ * KS Sentinel 2.0 â€” File Manager Styles
  * Module 7A: Read-Only Sandboxed File Manager
  */
 
@@ -453,4 +453,37 @@
   color: var(--text-muted, #64748b);
   flex-shrink: 0;
 }
+
+.fm-status-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fm-pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fm-page-btn {
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  color: var(--accent-cyan, #00f0ff);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  padding: 1px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.fm-page-btn:hover:not(:disabled) {
+  background: rgba(0, 240, 255, 0.16);
+}
+
+.fm-page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 

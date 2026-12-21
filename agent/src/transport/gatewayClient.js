@@ -9,6 +9,7 @@
  */
 
 const { LifecycleState } = require('../lifecycle');
+const { AgentHmacAuth } = require('../security/hmacAuth');
 
 class GatewayClient {
   constructor(config, identity, lifecycle, capabilities, getUptimeFn, getMachineInfoFn = null, getEndpointFn = null) {
@@ -20,10 +21,27 @@ class GatewayClient {
     this.getUptimeFn = getUptimeFn;
     this.getMachineInfoFn = getMachineInfoFn;
     this.getEndpointFn = getEndpointFn;
+    this.hmacAuth = new AgentHmacAuth(config.agentSecret);
 
     this.heartbeatTimer = null;
     this.connected = false;
     this.consecutiveFailures = 0;
+  }
+
+  buildHeaders(requestPath, bodyStr) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (this.hmacAuth.isConfigured()) {
+      Object.assign(
+        headers,
+        this.hmacAuth.signAgentRequest({
+          agentId: this.identity.agentId,
+          method: 'POST',
+          requestPath,
+          rawBody: bodyStr
+        })
+      );
+    }
+    return headers;
   }
 
   isConnected() {
@@ -48,10 +66,11 @@ class GatewayClient {
     };
 
     try {
+      const bodyStr = JSON.stringify(payload);
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        headers: this.buildHeaders('/api/agent/register', bodyStr),
+        body: bodyStr
       });
 
       if (!response.ok) {
@@ -115,24 +134,28 @@ class GatewayClient {
     };
 
     try {
+      const bodyStr = JSON.stringify(payload);
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        headers: this.buildHeaders('/api/agent/heartbeat', bodyStr),
+        body: bodyStr
       });
 
-      if (response.ok) {
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data && data.status === 'acknowledged') {
         this.connected = true;
         this.consecutiveFailures = 0;
         if (this.lifecycle.state !== LifecycleState.CONNECTED) {
           this.lifecycle.transitionTo(LifecycleState.CONNECTED, 'Heartbeat restored connection');
         }
-      } else if (response.status === 404 || response.status === 401) {
+      } else if (response.status === 404) {
         // Gateway lost agent session, trigger re-registration
         this.connected = false;
         await this.register();
+      } else if (response.status === 409) {
+        throw new Error(data.message || 'Agent ID mismatch on heartbeat (HTTP 409)');
       } else {
-        throw new Error(`Gateway returned HTTP ${response.status}`);
+        throw new Error(data.message || `Gateway returned HTTP ${response.status}`);
       }
     } catch (err) {
       this.connected = false;
@@ -152,14 +175,15 @@ class GatewayClient {
 
     const endpoint = `${this.gatewayUrl}/api/agent/disconnect`;
     try {
+      const bodyStr = JSON.stringify({
+        agentId: this.identity.agentId,
+        reason,
+        timestamp: new Date().toISOString()
+      });
       await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          agentId: this.identity.agentId,
-          reason,
-          timestamp: new Date().toISOString()
-        })
+        headers: this.buildHeaders('/api/agent/disconnect', bodyStr),
+        body: bodyStr
       });
     } catch {
       // Ignore network errors during shutdown

@@ -15,6 +15,7 @@
 const { agentRegistry } = require('./agentRegistry');
 const { workspaceStore } = require('./workspaceStore');
 const { projectStore } = require('./projectStore');
+const { isGatewayPathWithinRoot } = require('./security/pathValidation');
 
 class FileService {
   constructor(registry = agentRegistry, wsStore = workspaceStore, projStore = projectStore) {
@@ -67,7 +68,17 @@ class FileService {
         throw err;
       }
 
-      rootPath = project.rootPath;
+      if (project.rootPath) {
+        if (!workspace.rootPath || !isGatewayPathWithinRoot(project.rootPath, workspace.rootPath)) {
+          const err = new Error(`Project rootPath escapes parent workspace '${effectiveWorkspaceId}'`);
+          err.status = 403;
+          err.code = 'PROJECT_OUTSIDE_WORKSPACE';
+          throw err;
+        }
+        rootPath = project.rootPath;
+      } else {
+        rootPath = workspace.rootPath;
+      }
       effectiveProjectId = project.id;
     }
 
@@ -88,13 +99,17 @@ class FileService {
   /**
    * List directory contents within authorized workspace/project root.
    */
-  async listDirectory({ workspaceId, projectId, subPath }) {
+  async listDirectory({ workspaceId, projectId, subPath, offset, limit }) {
     const { rootPath } = this.resolveAuthorizedRoot(workspaceId, projectId);
 
-    const result = await this.agentRegistry.executeCapability('workspace.file.list', {
+    const payload = {
       rootPath,
       subPath: subPath || ''
-    });
+    };
+    if (offset !== undefined) payload.offset = offset;
+    if (limit !== undefined) payload.limit = limit;
+
+    const result = await this.agentRegistry.executeCapability('workspace.file.list', payload);
 
     return result;
   }

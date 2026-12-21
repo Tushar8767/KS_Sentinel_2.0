@@ -11,6 +11,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { eventBus, EventTypes } from '../../events/eventBus';
+import { apiFetch } from '../../auth/apiClient';
 import './workspace.css';
 
 export default function WorkspaceManager() {
@@ -35,7 +36,7 @@ export default function WorkspaceManager() {
     try {
       setIsLoading(true);
       setError(null);
-      const res = await fetch('/api/workspaces');
+      const res = await apiFetch('/api/workspaces');
       if (!res.ok) throw new Error(`Gateway returned status ${res.status}`);
       const data = await res.json();
       setWorkspaces(data.workspaces || []);
@@ -147,7 +148,7 @@ export default function WorkspaceManager() {
     try {
       setIsSubmitting(true);
       setError(null);
-      const res = await fetch('/api/workspaces', {
+      const res = await apiFetch('/api/workspaces', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(createForm)

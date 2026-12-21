@@ -8,11 +8,14 @@
 
 const http = require('http');
 const { executeFileCapability } = require('../filesystem/fileProvider');
+const { AgentHmacAuth } = require('../security/hmacAuth');
 
 class CapabilityServer {
-  constructor(agentId, capabilities) {
+  constructor(agentId, capabilities, options = {}) {
     this.agentId = agentId;
     this.capabilities = capabilities;
+    this.hmacAuth = new AgentHmacAuth(options.agentSecret);
+    this.allowedRoots = options.allowedRoots;
     this.server = null;
     this.port = null;
     this.endpoint = null;
@@ -45,6 +48,7 @@ class CapabilityServer {
    * Stop capability server.
    */
   stop() {
+    this.hmacAuth.destroy();
     return new Promise((resolve) => {
       if (!this.server) return resolve();
       this.server.close(() => {
@@ -64,21 +68,57 @@ class CapabilityServer {
       return res.end(JSON.stringify({ error: 'Endpoint Not Found', code: 404 }));
     }
 
-    let rawBody = '';
+    const chunks = [];
+    let totalBytes = 0;
+    let aborted = false;
+
     req.on('data', (chunk) => {
-      rawBody += chunk;
+      if (aborted) return;
+      totalBytes += chunk.length;
       // Guard against oversized payload (1MB max for JSON request)
-      if (rawBody.length > 1024 * 1024) {
+      if (totalBytes > 1024 * 1024) {
+        aborted = true;
         res.writeHead(413, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Payload Too Large', code: 413 }));
+        res.end(JSON.stringify({ success: false, error: 'Payload Too Large', code: 413 }));
         req.destroy();
+        return;
       }
+      chunks.push(chunk);
     });
 
     req.on('end', async () => {
+      if (aborted) return;
       try {
-        const payload = JSON.parse(rawBody || '{}');
-        const { capability, params } = payload;
+        const rawBodyBuf = Buffer.concat(chunks);
+        const authResult = this.hmacAuth.verifyGatewayRequest({
+          headers: req.headers,
+          method: req.method,
+          requestPath: '/api/capability/execute',
+          rawBody: rawBodyBuf,
+          expectedAgentId: this.agentId
+        });
+
+        if (!authResult.ok) {
+          res.writeHead(authResult.status, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({
+            success: false,
+            error: authResult.message,
+            code: authResult.status,
+            authCode: authResult.code
+          }));
+        }
+
+        const payload = JSON.parse(rawBodyBuf.toString('utf8') || '{}');
+        const { agentId, capability, params } = payload;
+
+        if (agentId !== this.agentId) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({
+            success: false,
+            error: 'Payload agentId does not match this agent instance',
+            code: 403
+          }));
+        }
 
         if (!capability) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -93,7 +133,9 @@ class CapabilityServer {
 
         let result = null;
         if (capability.startsWith('workspace.file.')) {
-          result = await executeFileCapability(capability, params);
+          result = await executeFileCapability(capability, params, {
+            allowedRoots: this.allowedRoots
+          });
         } else {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ success: false, error: `Execution handler not implemented for: ${capability}`, code: 400 }));

@@ -9,22 +9,25 @@ import React, { useState, useEffect, useCallback } from 'react';
 import NotificationCenter from '../notifications/NotificationCenter';
 import { useWindows } from '../window/windowStore';
 import { eventBus } from '../events/eventBus';
+import { useAuth } from '../auth/AuthContext';
+import { apiFetch } from '../auth/apiClient';
 
 export default function TopBar({ onToggleCommandBar }) {
   const { openApp } = useWindows();
+  const { user, logout } = useAuth();
   const [time, setTime] = useState(new Date());
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [activeWorkspace, setActiveWorkspace] = useState(null);
   const [activeProject, setActiveProject] = useState(null);
 
   const fetchActiveWorkspaceAndProject = useCallback(() => {
-    fetch('/api/workspaces/active')
+    apiFetch('/api/workspaces/active')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && data.active && data.workspace) {
           setActiveWorkspace(data.workspace);
           // Fetch active project for this workspace
-          fetch('/api/projects/active')
+          apiFetch('/api/projects/active')
             .then((pRes) => (pRes.ok ? pRes.json() : null))
             .then((pData) => {
               if (pData && pData.active && pData.project) {
@@ -183,9 +186,18 @@ export default function TopBar({ onToggleCommandBar }) {
           />
         </div>
 
-        <button className="topbar-btn topbar-user" title="User (placeholder)">
-          ◉
-        </button>
+        <div className="topbar-auth-controls">
+          <span className="topbar-operator-badge" title="Signed-in operator">
+            ◉ {user?.username || 'operator'}
+          </span>
+          <button
+            className="topbar-logout-btn"
+            onClick={logout}
+            title="Sign out of KS Sentinel"
+          >
+            Sign Out
+          </button>
+        </div>
       </div>
     </div>
   );

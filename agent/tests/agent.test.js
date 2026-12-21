@@ -95,18 +95,30 @@ test('Gateway Transport & Agent Lifecycle with Mock Gateway', async (t) => {
   let receivedRegister = false;
   let receivedHeartbeat = false;
   let receivedDisconnect = false;
+  let registerSignedHeaders = false;
+  let heartbeatSignedHeaders = false;
+  let disconnectSignedHeaders = false;
 
   const mockServer = http.createServer((req, res) => {
+    const hasAuthHeaders = Boolean(
+      req.headers['x-agent-id'] &&
+      req.headers['x-agent-timestamp'] &&
+      req.headers['x-agent-nonce'] &&
+      req.headers['x-agent-signature']
+    );
     if (req.url === '/api/agent/register' && req.method === 'POST') {
       receivedRegister = true;
+      registerSignedHeaders = hasAuthHeaders;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'registered', gatewayVersion: '2.0.0', heartbeatIntervalMs: 50 }));
     } else if (req.url === '/api/agent/heartbeat' && req.method === 'POST') {
       receivedHeartbeat = true;
+      heartbeatSignedHeaders = hasAuthHeaders;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'acknowledged' }));
     } else if (req.url === '/api/agent/disconnect' && req.method === 'POST') {
       receivedDisconnect = true;
+      disconnectSignedHeaders = hasAuthHeaders;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'disconnected' }));
     } else {
@@ -126,23 +138,101 @@ test('Gateway Transport & Agent Lifecycle with Mock Gateway', async (t) => {
   const agent = new LocalSentinelAgent({
     gatewayUrl: mockUrl,
     agentId: 'mock_agent_01',
-    heartbeatIntervalMs: 50
+    agentSecret: 'mock-agent-secret-32chars-minimum!',
+    heartbeatIntervalMs: 50,
+    nodeEnv: 'development',
+    enableWsTunnel: false
   });
 
   // Start agent and verify registration
   await agent.start();
   assert.equal(receivedRegister, true);
+  assert.equal(registerSignedHeaders, true);
   assert.equal(agent.lifecycle.state, LifecycleState.CONNECTED);
   assert.equal(agent.transport.isConnected(), true);
 
   // Wait for at least one heartbeat
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(receivedHeartbeat, true);
+  assert.equal(heartbeatSignedHeaders, true);
 
   // Stop agent and verify disconnect
   await agent.stop('Test complete');
   assert.equal(receivedDisconnect, true);
+  assert.equal(disconnectSignedHeaders, true);
   assert.equal(agent.lifecycle.state, LifecycleState.STOPPED);
   assert.equal(agent.transport.isConnected(), false);
+});
+
+test('GatewayClient sendHeartbeat rejects mismatch/unacknowledged responses and recovers on 404 restart', async (t) => {
+  let hbMode = 'acknowledged';
+  let registerCalls = 0;
+
+  const mockServer = http.createServer((req, res) => {
+    if (req.url === '/api/agent/register' && req.method === 'POST') {
+      registerCalls++;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'registered', gatewayVersion: '2.0.0', heartbeatIntervalMs: 60000 }));
+    } else if (req.url === '/api/agent/heartbeat' && req.method === 'POST') {
+      if (hbMode === 'mismatch409') {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Heartbeat Rejected', code: 'AGENT_ID_MISMATCH', status: 'mismatch' }));
+      } else if (hbMode === 'unacknowledged200') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'mismatch' }));
+      } else if (hbMode === 'unregistered404') {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'unregistered' }));
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'acknowledged' }));
+      }
+    } else if (req.url === '/api/agent/disconnect' && req.method === 'POST') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'disconnected' }));
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+
+  await new Promise((resolve) => mockServer.listen(0, resolve));
+  const mockUrl = `http://localhost:${mockServer.address().port}`;
+  t.after(() => mockServer.close());
+
+  const agent = new LocalSentinelAgent({
+    gatewayUrl: mockUrl,
+    agentId: 'hb_test_agent',
+    agentSecret: 'mock-agent-secret-32chars-minimum!',
+    heartbeatIntervalMs: 60000,
+    nodeEnv: 'development',
+    enableWsTunnel: false
+  });
+
+  await agent.start();
+  assert.equal(registerCalls, 1);
+  assert.equal(agent.transport.isConnected(), true);
+  assert.equal(agent.lifecycle.state, LifecycleState.CONNECTED);
+
+  // 409 mismatch must mark agent disconnected (READY)
+  hbMode = 'mismatch409';
+  await agent.transport.sendHeartbeat();
+  assert.equal(agent.transport.isConnected(), false);
+  assert.equal(agent.lifecycle.state, LifecycleState.READY);
+
+  // Even an unexpected 200 without status === 'acknowledged' must NOT mark agent connected
+  hbMode = 'unacknowledged200';
+  await agent.transport.sendHeartbeat();
+  assert.equal(agent.transport.isConnected(), false);
+  assert.equal(agent.lifecycle.state, LifecycleState.READY);
+
+  // 404 after Gateway restart triggers automatic re-registration and restores CONNECTED
+  hbMode = 'unregistered404';
+  await agent.transport.sendHeartbeat();
+  assert.equal(registerCalls, 2);
+  assert.equal(agent.transport.isConnected(), true);
+  assert.equal(agent.lifecycle.state, LifecycleState.CONNECTED);
+
+  await agent.stop('Cleanup');
 });
 

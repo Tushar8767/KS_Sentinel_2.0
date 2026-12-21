@@ -10,9 +10,10 @@
  * - No shell, process, or file-reading endpoints.
  */
 
-const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { validateGatewayRootPath } = require('./security/pathValidation');
+const { loadJsonStore, saveJsonAtomic } = require('./persistence/jsonFileStore');
 
 // Default storage location: server/data/workspaces.json
 const DEFAULT_STORAGE_PATH = path.resolve(__dirname, '../data/workspaces.json');
@@ -45,24 +46,16 @@ class WorkspaceStore {
    * Initialize store: ensure directory exists, load from disk, seed if empty.
    */
   init() {
-    try {
-      const dir = path.dirname(this.storagePath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
+    const { data, backedUpTo } = loadJsonStore(this.storagePath, 'WORKSPACE STORE');
+    this.lastCorruptBackup = backedUpTo;
 
-      if (fs.existsSync(this.storagePath)) {
-        const raw = fs.readFileSync(this.storagePath, 'utf8');
-        const data = JSON.parse(raw);
-        if (Array.isArray(data.workspaces)) {
-          for (const ws of data.workspaces) {
-            this.workspaces.set(ws.id, ws);
-          }
+    if (data) {
+      if (Array.isArray(data.workspaces)) {
+        for (const ws of data.workspaces) {
+          this.workspaces.set(ws.id, ws);
         }
-        this.activeWorkspaceId = data.activeWorkspaceId || null;
       }
-    } catch (err) {
-      console.warn('[WORKSPACE STORE] Warning initializing store:', err.message);
+      this.activeWorkspaceId = data.activeWorkspaceId || null;
     }
 
     // Seed default workspace if empty
@@ -84,55 +77,55 @@ class WorkspaceStore {
       };
       this.workspaces.set(defaultWs.id, defaultWs);
       this.activeWorkspaceId = defaultWs.id;
-      this.saveToDisk();
+      try {
+        this.saveToDisk();
+      } catch (err) {
+        console.error('[WORKSPACE STORE] Warning saving initial default store:', err.message);
+      }
+    }
+  }
+
+  snapshot() {
+    return {
+      activeWorkspaceId: this.activeWorkspaceId,
+      workspaces: structuredClone(Array.from(this.workspaces.entries()))
+    };
+  }
+
+  restore(snap) {
+    this.activeWorkspaceId = snap.activeWorkspaceId;
+    this.workspaces = new Map(snap.workspaces);
+  }
+
+  withRollback(fn) {
+    const snap = this.snapshot();
+    try {
+      return fn();
+    } catch (err) {
+      this.restore(snap);
+      throw err;
     }
   }
 
   /**
-   * Persist current state to JSON file atomically.
+   * Persist current state to JSON file atomically (propagates I/O errors).
    */
   saveToDisk() {
-    try {
-      const dir = path.dirname(this.storagePath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-
-      const payload = {
-        version: '1.0.0',
-        activeWorkspaceId: this.activeWorkspaceId,
-        updatedAt: new Date().toISOString(),
-        workspaces: Array.from(this.workspaces.values())
-      };
-
-      const tmpPath = `${this.storagePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
-      try {
-        fs.renameSync(tmpPath, this.storagePath);
-      } catch (renameErr) {
-        fs.copyFileSync(tmpPath, this.storagePath);
-        try { fs.unlinkSync(tmpPath); } catch {}
-      }
-    } catch (err) {
-      console.error('[WORKSPACE STORE] Error saving to disk:', err.message);
-    }
+    const payload = {
+      version: '1.0.0',
+      activeWorkspaceId: this.activeWorkspaceId,
+      updatedAt: new Date().toISOString(),
+      workspaces: Array.from(this.workspaces.values())
+    };
+    saveJsonAtomic(this.storagePath, payload);
   }
 
   /**
    * Validate and sanitize rootPath.
-   * Disallows path traversal sequences ('..') to enforce boundary.
+   * Disallows path traversal sequences ('..'), UNC paths, relative paths, and drive roots.
    */
   validateRootPath(rootPath) {
-    if (!rootPath || typeof rootPath !== 'string') return '';
-    const trimmed = rootPath.trim();
-    if (trimmed.includes('..')) {
-      throw new Error('Invalid rootPath: Relative directory traversal (..) is not permitted.');
-    }
-    // Disallow dangerous shell metacharacters
-    if (/[\x00\r\n\t;|&$`><"]/.test(trimmed)) {
-      throw new Error('Invalid rootPath: Contains invalid or prohibited characters.');
-    }
-    return trimmed;
+    return validateGatewayRootPath(rootPath);
   }
 
   /**
@@ -248,58 +241,63 @@ class WorkspaceStore {
       lastOpenedAt: null
     };
 
-    this.workspaces.set(id, newWs);
-    this.saveToDisk();
-
-    return this.enrichWithAgentStatus(newWs);
+    return this.withRollback(() => {
+      this.workspaces.set(id, newWs);
+      this.saveToDisk();
+      return this.enrichWithAgentStatus(newWs);
+    });
   }
 
   /**
    * Open / Activate workspace.
    */
   openWorkspace(id) {
-    const ws = this.workspaces.get(id);
-    if (!ws) {
-      throw new Error(`Workspace not found with id: ${id}`);
-    }
-
-    // Deactivate previous active workspace
-    if (this.activeWorkspaceId && this.activeWorkspaceId !== id) {
-      const prev = this.workspaces.get(this.activeWorkspaceId);
-      if (prev) {
-        prev.status = 'INACTIVE';
-        prev.updatedAt = new Date().toISOString();
+    return this.withRollback(() => {
+      const ws = this.workspaces.get(id);
+      if (!ws) {
+        throw new Error(`Workspace not found with id: ${id}`);
       }
-    }
 
-    const now = new Date().toISOString();
-    ws.status = 'ACTIVE';
-    ws.lastOpenedAt = now;
-    ws.updatedAt = now;
-    this.activeWorkspaceId = id;
+      // Deactivate previous active workspace
+      if (this.activeWorkspaceId && this.activeWorkspaceId !== id) {
+        const prev = this.workspaces.get(this.activeWorkspaceId);
+        if (prev) {
+          prev.status = 'INACTIVE';
+          prev.updatedAt = new Date().toISOString();
+        }
+      }
 
-    this.saveToDisk();
-    return this.enrichWithAgentStatus(ws);
+      const now = new Date().toISOString();
+      ws.status = 'ACTIVE';
+      ws.lastOpenedAt = now;
+      ws.updatedAt = now;
+      this.activeWorkspaceId = id;
+
+      this.saveToDisk();
+      return this.enrichWithAgentStatus(ws);
+    });
   }
 
   /**
    * Close workspace (deactivate).
    */
   closeWorkspace(id) {
-    const ws = this.workspaces.get(id);
-    if (!ws) {
-      throw new Error(`Workspace not found with id: ${id}`);
-    }
+    return this.withRollback(() => {
+      const ws = this.workspaces.get(id);
+      if (!ws) {
+        throw new Error(`Workspace not found with id: ${id}`);
+      }
 
-    ws.status = 'CLOSED';
-    ws.updatedAt = new Date().toISOString();
+      ws.status = 'CLOSED';
+      ws.updatedAt = new Date().toISOString();
 
-    if (this.activeWorkspaceId === id) {
-      this.activeWorkspaceId = null;
-    }
+      if (this.activeWorkspaceId === id) {
+        this.activeWorkspaceId = null;
+      }
 
-    this.saveToDisk();
-    return this.enrichWithAgentStatus(ws);
+      this.saveToDisk();
+      return this.enrichWithAgentStatus(ws);
+    });
   }
 
   /**
@@ -313,86 +311,105 @@ class WorkspaceStore {
    * Update workspace metadata.
    */
   updateWorkspace(id, updates = {}) {
-    const ws = this.workspaces.get(id);
-    if (!ws) {
-      throw new Error(`Workspace not found with id: ${id}`);
-    }
-
-    if (updates.name !== undefined) {
-      if (!updates.name || typeof updates.name !== 'string' || updates.name.trim().length === 0) {
-        throw new Error('Workspace name must be a non-empty string.');
+    return this.withRollback(() => {
+      const ws = this.workspaces.get(id);
+      if (!ws) {
+        throw new Error(`Workspace not found with id: ${id}`);
       }
-      ws.name = updates.name.trim();
-    }
 
-    if (updates.description !== undefined) {
-      ws.description = typeof updates.description === 'string' ? updates.description.trim() : '';
-    }
+      if (updates.name !== undefined) {
+        if (!updates.name || typeof updates.name !== 'string' || updates.name.trim().length === 0) {
+          throw new Error('Workspace name must be a non-empty string.');
+        }
+        ws.name = updates.name.trim();
+      }
 
-    if (updates.rootPath !== undefined) {
-      ws.rootPath = this.validateRootPath(updates.rootPath);
-    }
+      if (updates.description !== undefined) {
+        ws.description = typeof updates.description === 'string' ? updates.description.trim() : '';
+      }
 
-    if (updates.agentId !== undefined) {
-      ws.agentId = updates.agentId ? String(updates.agentId).trim() : null;
-    }
+      if (updates.rootPath !== undefined) {
+        ws.rootPath = this.validateRootPath(updates.rootPath);
+      }
 
-    if (updates.metadata && typeof updates.metadata === 'object') {
-      ws.metadata = {
-        ...ws.metadata,
-        ...updates.metadata
-      };
-    }
+      if (updates.agentId !== undefined) {
+        ws.agentId = updates.agentId ? String(updates.agentId).trim() : null;
+      }
 
-    ws.updatedAt = new Date().toISOString();
-    this.saveToDisk();
+      if (updates.metadata && typeof updates.metadata === 'object') {
+        ws.metadata = {
+          ...ws.metadata,
+          ...updates.metadata
+        };
+      }
 
-    return this.enrichWithAgentStatus(ws);
+      ws.updatedAt = new Date().toISOString();
+      this.saveToDisk();
+
+      return this.enrichWithAgentStatus(ws);
+    });
   }
 
   /**
    * Safely delete workspace.
    */
   deleteWorkspace(id) {
-    const ws = this.workspaces.get(id);
-    if (!ws) {
-      throw new Error(`Workspace not found with id: ${id}`);
-    }
+    const wsSnap = this.snapshot();
+    const projSnap = this.projectStore ? this.projectStore.snapshot() : null;
 
-    if (this.workspaces.size <= 1) {
-      throw new Error('Cannot delete the last remaining workspace.');
-    }
-
-    // If active workspace is deleted, clear active or fallback to first other workspace
-    const wasActive = this.activeWorkspaceId === id;
-    this.workspaces.delete(id);
-
-    // Cascade delete any projects belonging to this workspace
-    if (this.projectStore) {
-      try {
-        this.projectStore.deleteProjectsByWorkspace(id);
-      } catch (err) {
-        console.warn('[WORKSPACE STORE] Warning deleting associated projects:', err.message);
+    try {
+      const ws = this.workspaces.get(id);
+      if (!ws) {
+        throw new Error(`Workspace not found with id: ${id}`);
       }
-    }
 
-    if (wasActive) {
-      const remaining = Array.from(this.workspaces.values());
-      if (remaining.length > 0) {
-        remaining[0].status = 'ACTIVE';
-        remaining[0].updatedAt = new Date().toISOString();
-        this.activeWorkspaceId = remaining[0].id;
-      } else {
-        this.activeWorkspaceId = null;
+      if (this.workspaces.size <= 1) {
+        throw new Error('Cannot delete the last remaining workspace.');
       }
-    }
 
-    this.saveToDisk();
-    return {
-      deleted: true,
-      id,
-      activeWorkspaceId: this.activeWorkspaceId
-    };
+      const wasActive = this.activeWorkspaceId === id;
+      this.workspaces.delete(id);
+
+      if (wasActive) {
+        const remaining = Array.from(this.workspaces.values());
+        if (remaining.length > 0) {
+          remaining[0].status = 'ACTIVE';
+          remaining[0].updatedAt = new Date().toISOString();
+          this.activeWorkspaceId = remaining[0].id;
+        } else {
+          this.activeWorkspaceId = null;
+        }
+      }
+
+      this.saveToDisk();
+
+      if (this.projectStore) {
+        try {
+          this.projectStore.deleteProjectsByWorkspace(id);
+        } catch (projErr) {
+          if (projSnap) this.projectStore.restore(projSnap);
+          this.restore(wsSnap);
+          try {
+            this.saveToDisk();
+          } catch {
+            // Preserve original persistence error
+          }
+          throw projErr;
+        }
+      }
+
+      return {
+        deleted: true,
+        id,
+        activeWorkspaceId: this.activeWorkspaceId
+      };
+    } catch (err) {
+      this.restore(wsSnap);
+      if (projSnap && this.projectStore) {
+        this.projectStore.restore(projSnap);
+      }
+      throw err;
+    }
   }
 }
 

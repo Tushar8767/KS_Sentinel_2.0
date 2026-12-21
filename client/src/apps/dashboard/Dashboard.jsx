@@ -11,6 +11,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useWindows } from '../../window/windowStore';
 import { appRegistry } from '../../registry/appRegistry';
 import { eventBus, EventTypes } from '../../events/eventBus';
+import { apiFetch } from '../../auth/apiClient';
 import './dashboard.css';
 
 function formatBytes(bytes) {
@@ -52,7 +53,7 @@ export default function Dashboard() {
     setGatewayStatus('checking');
 
     // 1. Gateway Health
-    fetch('/api/health')
+    apiFetch('/api/health')
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP error ${res.status}`);
         return res.json();
@@ -67,7 +68,7 @@ export default function Dashboard() {
       });
 
     // 2. Agent Connection Status (Module 3)
-    fetch('/api/agent/status')
+    apiFetch('/api/agent/status')
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP error ${res.status}`);
         return res.json();
@@ -80,7 +81,7 @@ export default function Dashboard() {
       });
 
     // 3. Remote Machine Telemetry (Module 4)
-    fetch('/api/machine/info')
+    apiFetch('/api/machine/info')
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP error ${res.status}`);
         return res.json();
@@ -93,7 +94,7 @@ export default function Dashboard() {
       });
 
     // 4. Active Workspace (Module 5)
-    fetch('/api/workspaces/active')
+    apiFetch('/api/workspaces/active')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && data.active && data.workspace) {
@@ -105,7 +106,7 @@ export default function Dashboard() {
       .catch(() => setActiveWorkspace(null));
 
     // 5. Active Project (Module 6)
-    fetch('/api/projects/active')
+    apiFetch('/api/projects/active')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && data.active && data.project) {

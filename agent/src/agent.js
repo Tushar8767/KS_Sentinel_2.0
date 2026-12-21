@@ -11,16 +11,44 @@ const { CapabilityRegistry } = require('./capabilities');
 const { AgentHealth } = require('./health');
 const { GatewayClient } = require('./transport/gatewayClient');
 const { CapabilityServer } = require('./transport/capabilityServer');
+const { AgentWsClient } = require('./transport/agentWsClient');
 const { getMachineInfo } = require('./machine/machineInfo');
 const defaultConfig = require('./config');
 
 class LocalSentinelAgent {
   constructor(customConfig = {}) {
-    this.config = { ...defaultConfig, ...customConfig };
+    const mergedEnv = customConfig.nodeEnv ?? defaultConfig.nodeEnv ?? 'development';
+    const runtimeFlags = defaultConfig.resolveAgentRuntimeFlags
+      ? defaultConfig.resolveAgentRuntimeFlags(mergedEnv, {
+          allowAgentHttpEndpoints: customConfig.enableLocalCapabilityHttp ?? customConfig.allowAgentHttpEndpoints,
+          requireWss: customConfig.requireWss
+        })
+      : { nodeEnv: mergedEnv, requireWss: mergedEnv === 'production', enableLocalCapabilityHttp: mergedEnv !== 'production' };
+
+    this.config = {
+      ...defaultConfig,
+      ...runtimeFlags,
+      ...customConfig
+    };
     this.identity = new AgentIdentity(this.config);
     this.lifecycle = new AgentLifecycle();
     this.capabilities = new CapabilityRegistry({ includeFileCapabilities: true });
-    this.capabilityServer = new CapabilityServer(this.identity.agentId, this.capabilities);
+    this.capabilityServer = new CapabilityServer(
+      this.identity.agentId,
+      this.capabilities,
+      {
+        agentSecret: this.config.agentSecret,
+        allowedRoots: this.config.allowedWorkspaceRoots
+      }
+    );
+    this.wsClient = new AgentWsClient(
+      this.config,
+      this.identity,
+      this.capabilities,
+      {
+        logger: this
+      }
+    );
     this.transport = new GatewayClient(
       this.config,
       this.identity,
@@ -28,7 +56,7 @@ class LocalSentinelAgent {
       this.capabilities,
       () => this.health.getUptimeSeconds(),
       () => getMachineInfo(this.identity),
-      () => this.capabilityServer.endpoint
+      () => (this.config.enableLocalCapabilityHttp ? this.capabilityServer.endpoint : null)
     );
     this.health = new AgentHealth(this.identity, this.lifecycle, this.capabilities, this.transport);
     this.reconnectTimer = null;
@@ -55,15 +83,26 @@ class LocalSentinelAgent {
   async start() {
     this.log(`Starting Local Sentinel Agent v${this.identity.agentVersion} (Protocol v${this.identity.protocolVersion})...`);
 
-    // Start loopback capability server
-    try {
-      const endpoint = await this.capabilityServer.start(this.config.agentPort || 0);
-      this.log(`Capability server listening on ${endpoint}`);
-    } catch (err) {
-      this.error('Failed to start capability server', err);
+    // Start optional loopback capability HTTP server only when enabled in non-production
+    if (this.config.enableLocalCapabilityHttp) {
+      try {
+        const endpoint = await this.capabilityServer.start(this.config.agentPort || 0);
+        this.log(`Loopback capability fallback listening on ${endpoint}`);
+      } catch (err) {
+        this.error('Failed to start loopback capability server', err);
+      }
     }
 
     this.lifecycle.transitionTo(LifecycleState.READY, 'Agent initialization complete');
+
+    // Connect outbound WebSocket tunnel (wss:// required in production)
+    let wsConnected = false;
+    if (this.config.enableWsTunnel !== false) {
+      wsConnected = await this.wsClient.connect();
+      if (wsConnected) {
+        this.log('Authenticated WebSocket capability tunnel established with Gateway.');
+      }
+    }
 
     // Attempt registration with Gateway
     const registered = await this.transport.register();
@@ -84,6 +123,8 @@ class LocalSentinelAgent {
         const ok = await this.transport.register();
         if (!ok) {
           this.scheduleReconnect();
+        } else if (this.config.enableWsTunnel !== false && !this.wsClient.isConnected()) {
+          await this.wsClient.connect();
         }
       }
     }, this.config.heartbeatIntervalMs);
@@ -103,6 +144,7 @@ class LocalSentinelAgent {
 
     try {
       this.lifecycle.transitionTo(LifecycleState.STOPPING, reason);
+      await this.wsClient.stop();
       await this.capabilityServer.stop();
       await this.transport.disconnect(reason);
     } finally {

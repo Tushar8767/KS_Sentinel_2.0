@@ -1,18 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const app = require('../../server/src/app');
+const { createIsolatedTestContext } = require('./testHelpers');
 
 test('Server Gateway Machine Information Endpoint (Module 4)', async (t) => {
-  const server = app.listen(0);
-  const port = server.address().port;
-  const baseUrl = `http://localhost:${port}`;
+  const ctx = await createIsolatedTestContext();
+  const baseUrl = ctx.baseUrl;
+  const cookie = await ctx.loginAsOperator();
 
   t.after(() => {
-    server.close();
+    ctx.cleanup();
   });
 
   await t.test('GET /api/machine/info returns unavailable when agent is not connected', async () => {
-    const res = await fetch(`${baseUrl}/api/machine/info`);
+    const res = await fetch(`${baseUrl}/api/machine/info`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.available, false);
@@ -66,15 +68,18 @@ test('Server Gateway Machine Information Endpoint (Module 4)', async (t) => {
     };
 
     // Register agent with telemetry
+    const regBody = JSON.stringify(registrationPayload);
     const regRes = await fetch(`${baseUrl}/api/agent/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(registrationPayload)
+      headers: ctx.signAgentHeaders('mod4_test_agent', '/api/agent/register', regBody),
+      body: regBody
     });
     assert.equal(regRes.status, 200);
 
     // Fetch machine info
-    const infoRes = await fetch(`${baseUrl}/api/machine/info`);
+    const infoRes = await fetch(`${baseUrl}/api/machine/info`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(infoRes.status, 200);
     const info = await infoRes.json();
 
@@ -91,13 +96,16 @@ test('Server Gateway Machine Information Endpoint (Module 4)', async (t) => {
 
   await t.test('GET /api/machine/info switches to unavailable when agent disconnects', async () => {
     // Disconnect agent
+    const discBody = JSON.stringify({ agentId: 'mod4_test_agent', reason: 'Test complete' });
     await fetch(`${baseUrl}/api/agent/disconnect`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId: 'mod4_test_agent', reason: 'Test complete' })
+      headers: ctx.signAgentHeaders('mod4_test_agent', '/api/agent/disconnect', discBody),
+      body: discBody
     });
 
-    const infoRes = await fetch(`${baseUrl}/api/machine/info`);
+    const infoRes = await fetch(`${baseUrl}/api/machine/info`, {
+      headers: { Cookie: cookie }
+    });
     assert.equal(infoRes.status, 200);
     const info = await infoRes.json();
 
@@ -106,4 +114,3 @@ test('Server Gateway Machine Information Endpoint (Module 4)', async (t) => {
     assert.equal(info.machine, null);
   });
 });
-

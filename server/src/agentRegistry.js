@@ -6,21 +6,115 @@
  * and safe read-only machine telemetry caching.
  */
 
+const { validateAgentEndpoint, isLoopbackHttpAllowed } = require('./security/ssrfGuard');
+
 // Stale timeout: if no heartbeat received within window, mark agent offline
 const HEARTBEAT_TIMEOUT_MS = parseInt(process.env.HEARTBEAT_TIMEOUT_MS, 10) || 15000;
+const CAPABILITY_TIMEOUT_MS = Math.max(1000, parseInt(process.env.CAPABILITY_TIMEOUT_MS, 10) || 10000);
 
 class GatewayAgentRegistry {
-  constructor() {
+  constructor(agentAuthService = null) {
     this.activeAgent = null;
+    this.activeWsSession = null;
+    this.agentAuthService = agentAuthService;
+    this.auditLogger = null;
+  }
+
+  setAgentAuthService(agentAuthService) {
+    this.agentAuthService = agentAuthService;
+  }
+
+  setAuditLogger(auditLogger) {
+    this.auditLogger = auditLogger;
+  }
+
+  canAcceptAgentConnection(incomingId) {
+    const targetId = String(incomingId);
+    if (this.activeWsSession && this.activeWsSession.agentId !== targetId) {
+      return false;
+    }
+    if (this.activeAgent && this.activeAgent.agentId !== targetId) {
+      const isStale = (Date.now() - this.activeAgent.lastSeen) > HEARTBEAT_TIMEOUT_MS;
+      if (!isStale && this.activeAgent.state === 'CONNECTED') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  attachWebSocketSession({ agentId, connectionId, dispatchFn, closeFn }) {
+    const incomingId = String(agentId);
+    if (!this.canAcceptAgentConnection(incomingId)) {
+      const err = new Error('Another active agent session is already connected.');
+      err.status = 409;
+      err.code = 'AGENT_SLOT_OCCUPIED';
+      throw err;
+    }
+
+    const previous = this.activeWsSession;
+    this.activeWsSession = {
+      agentId: incomingId,
+      connectionId,
+      dispatchFn,
+      closeFn,
+      connectedAt: Date.now()
+    };
+
+    if (previous && previous.connectionId !== connectionId && typeof previous.closeFn === 'function') {
+      previous.closeFn(1000, 'Replaced by newer agent connection');
+    }
+
+    if (this.activeAgent && this.activeAgent.agentId === incomingId) {
+      this.activeAgent.lastSeen = Date.now();
+      this.activeAgent.state = 'CONNECTED';
+    }
+
+    return this.activeWsSession;
+  }
+
+  detachWebSocketSession(connectionId, reason = '') {
+    if (!this.activeWsSession || this.activeWsSession.connectionId !== connectionId) {
+      return false;
+    }
+
+    const disconnectedAgentId = this.activeWsSession.agentId;
+    this.activeWsSession = null;
+
+    if (this.activeAgent && this.activeAgent.agentId === disconnectedAgentId) {
+      const hasUsableHttpFallback = Boolean(this.activeAgent.endpoint) && isLoopbackHttpAllowed();
+      if (!hasUsableHttpFallback) {
+        this.activeAgent.state = 'OFFLINE';
+        this.activeAgent.disconnectedAt = new Date().toISOString();
+        this.activeAgent.disconnectReason = reason || 'WebSocket tunnel disconnected';
+      }
+    }
+
+    return true;
+  }
+
+  getActiveWebSocketConnectionId() {
+    return this.activeWsSession ? this.activeWsSession.connectionId : null;
   }
 
   /**
-   * Register or update an agent.
+   * Register or update an agent (with anti-hijack active slot protection).
    */
   registerAgent(payload) {
     if (!payload || !payload.agentId || !payload.protocolVersion) {
       throw new Error('Invalid agent registration payload: agentId and protocolVersion required.');
     }
+
+    const incomingId = String(payload.agentId);
+    if (!this.canAcceptAgentConnection(incomingId)) {
+      const err = new Error('Another active agent session is already connected.');
+      err.status = 409;
+      err.code = 'AGENT_SLOT_OCCUPIED';
+      throw err;
+    }
+
+    const normalizedEndpoint = (payload.endpoint !== undefined && payload.endpoint !== null && String(payload.endpoint).trim() !== '')
+      ? validateAgentEndpoint(String(payload.endpoint))
+      : null;
 
     this.activeAgent = {
       agentId: String(payload.agentId),
@@ -32,7 +126,7 @@ class GatewayAgentRegistry {
       nodeVersion: String(payload.nodeVersion || 'unknown'),
       capabilities: Array.isArray(payload.capabilities) ? payload.capabilities : [],
       machineInfo: payload.machineInfo || null,
-      endpoint: payload.endpoint ? String(payload.endpoint) : null,
+      endpoint: normalizedEndpoint,
       capabilityHandler: typeof payload.capabilityHandler === 'function' ? payload.capabilityHandler : null,
       registeredAt: new Date().toISOString(),
       lastSeen: Date.now(),
@@ -61,6 +155,36 @@ class GatewayAgentRegistry {
    * Dispatches via local loopback HTTP endpoint or direct capability handler.
    */
   async executeCapability(capability, params = {}) {
+    const agentId = this.activeAgent?.agentId || 'none';
+    const recordCap = (outcome, status, code) => {
+      if (this.auditLogger && typeof this.auditLogger.record === 'function') {
+        this.auditLogger.record({
+          event: 'capability.execute',
+          actor: agentId,
+          role: 'gateway',
+          outcome,
+          target: capability,
+          status,
+          detail: {
+            workspaceRoot: params?.rootPath || null,
+            relativePath: params?.relativePath || null,
+            ...(code ? { code } : {})
+          }
+        });
+      }
+    };
+
+    try {
+      const result = await this._dispatchCapability(capability, params);
+      recordCap('success', 200);
+      return result;
+    } catch (err) {
+      recordCap('error', err.status || 500, err.code);
+      throw err;
+    }
+  }
+
+  async _dispatchCapability(capability, params = {}) {
     const status = this.getStatus();
     if (!status.connected || !this.activeAgent) {
       const err = new Error('Local Sentinel Agent is unavailable or offline');
@@ -87,22 +211,61 @@ class GatewayAgentRegistry {
       return await this.activeAgent.capabilityHandler(capability, params);
     }
 
-    // Otherwise dispatch via agent loopback HTTP endpoint
-    if (this.activeAgent.endpoint) {
-      const response = await fetch(`${this.activeAgent.endpoint}/api/capability/execute`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          agentId: this.activeAgent.agentId,
-          capability,
-          params
-        })
+    // Primary Phase 1 transport: Active authenticated Agent WebSocket tunnel
+    if (
+      this.activeWsSession &&
+      this.activeWsSession.agentId === this.activeAgent.agentId &&
+      typeof this.activeWsSession.dispatchFn === 'function'
+    ) {
+      return await this.activeWsSession.dispatchFn(capability, params);
+    }
+
+    // Development-only fallback: validated agent loopback HTTP endpoint (fail closed in production)
+    if (this.activeAgent.endpoint && isLoopbackHttpAllowed()) {
+      const validatedEndpoint = validateAgentEndpoint(this.activeAgent.endpoint);
+      const bodyStr = JSON.stringify({
+        agentId: this.activeAgent.agentId,
+        capability,
+        params
       });
+      const headers = { 'Content-Type': 'application/json' };
+      if (this.agentAuthService && this.agentAuthService.isConfigured()) {
+        Object.assign(
+          headers,
+          this.agentAuthService.signGatewayRequest({
+            agentId: this.activeAgent.agentId,
+            method: 'POST',
+            requestPath: '/api/capability/execute',
+            rawBody: bodyStr
+          })
+        );
+      }
+
+      let response;
+      try {
+        response = await fetch(`${validatedEndpoint}/api/capability/execute`, {
+          method: 'POST',
+          headers,
+          body: bodyStr,
+          redirect: 'error',
+          signal: AbortSignal.timeout(CAPABILITY_TIMEOUT_MS)
+        });
+      } catch (fetchErr) {
+        const isTimeout = fetchErr && (fetchErr.name === 'TimeoutError' || fetchErr.name === 'AbortError');
+        const err = new Error(isTimeout
+          ? 'Agent capability request timed out'
+          : 'Failed to reach local agent capability endpoint');
+        err.status = isTimeout ? 504 : 502;
+        err.code = isTimeout ? 'AGENT_TIMEOUT' : 'AGENT_UNREACHABLE';
+        throw err;
+      }
 
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) {
+        const rawCode = Number(result.code || response.status);
+        const safeStatus = Number.isInteger(rawCode) && rawCode >= 400 && rawCode <= 599 ? rawCode : 502;
         const err = new Error(result.error || `Agent capability execution failed with HTTP ${response.status}`);
-        err.status = result.code || response.status || 500;
+        err.status = safeStatus;
         throw err;
       }
 
@@ -144,6 +307,13 @@ class GatewayAgentRegistry {
    * Mark agent as disconnected.
    */
   disconnectAgent(agentId, reason = '') {
+    if (this.activeWsSession && this.activeWsSession.agentId === agentId) {
+      const stale = this.activeWsSession;
+      this.activeWsSession = null;
+      if (typeof stale.closeFn === 'function') {
+        stale.closeFn(1000, reason || 'Agent disconnected');
+      }
+    }
     if (this.activeAgent && this.activeAgent.agentId === agentId) {
       this.activeAgent.state = 'OFFLINE';
       this.activeAgent.disconnectedAt = new Date().toISOString();
@@ -171,9 +341,18 @@ class GatewayAgentRegistry {
     const currentState = isStale ? 'OFFLINE' : this.activeAgent.state;
     const isConnected = !isStale && currentState === 'CONNECTED';
 
+    const isWsActive = Boolean(
+      this.activeWsSession &&
+      this.activeAgent &&
+      this.activeWsSession.agentId === this.activeAgent.agentId
+    );
+    const hasHttpFallback = Boolean(this.activeAgent?.endpoint) && isLoopbackHttpAllowed();
+    const transport = isWsActive ? 'websocket' : (hasHttpFallback ? 'http-loopback' : 'none');
+
     return {
       connected: isConnected,
       state: currentState,
+      transport,
       agent: {
         agentId: this.activeAgent.agentId,
         agentName: this.activeAgent.agentName,

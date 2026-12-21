@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { eventBus, EventTypes } from '../../events/eventBus';
+import { apiFetch } from '../../auth/apiClient';
 import './fileManager.css';
 
 const API_BASE = '/api';
+const DIRECTORY_PAGE_LIMIT = 100;
 
 function formatBytes(bytes) {
   if (bytes === null || bytes === undefined) return '—';
@@ -47,7 +49,16 @@ export default function FileManager() {
   const [historyIndex, setHistoryIndex] = useState(0);
 
   // Directory Content State
-  const [directoryData, setDirectoryData] = useState({ root: '', currentPath: '/', items: [] });
+  const [directoryData, setDirectoryData] = useState({
+    root: '',
+    currentPath: '/',
+    items: [],
+    total: 0,
+    truncated: false,
+    offset: 0,
+    limit: DIRECTORY_PAGE_LIMIT
+  });
+  const [directoryOffset, setDirectoryOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [filterQuery, setFilterQuery] = useState('');
@@ -71,7 +82,7 @@ export default function FileManager() {
   useEffect(() => {
     async function loadWorkspaces() {
       try {
-        const res = await fetch(`${API_BASE}/workspaces`);
+        const res = await apiFetch(`${API_BASE}/workspaces`);
         if (res.ok) {
           const data = await res.json();
           const list = data.workspaces || [];
@@ -96,30 +107,37 @@ export default function FileManager() {
       return;
     }
 
+    let cancelled = false;
     async function loadProjects() {
       try {
-        const res = await fetch(`${API_BASE}/projects?workspaceId=${selectedWorkspaceId}`);
-        if (res.ok) {
-          const data = await res.json();
-          const list = data.projects || [];
-          setProjects(list);
-          const activeProj = list.find((p) => p.isActive);
-          if (activeProj) {
-            setSelectedProjectId(activeProj.id);
-          } else {
-            setSelectedProjectId('');
-          }
-        }
+        const res = await apiFetch(
+          `${API_BASE}/projects?workspaceId=${encodeURIComponent(selectedWorkspaceId)}`
+        );
+        if (!res.ok || cancelled) return;
+
+        const data = await res.json();
+        if (cancelled) return;
+
+        const list = data.projects || [];
+        setProjects(list);
+        const activeProj = list.find((p) => p.isActive);
+        setSelectedProjectId(activeProj ? activeProj.id : '');
       } catch (err) {
-        console.error('Failed to load projects:', err);
+        if (!cancelled) {
+          console.error('Failed to load projects:', err);
+        }
       }
     }
     loadProjects();
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedWorkspaceId]);
 
   // Load directory items
   const loadDirectory = useCallback(
-    async (subPath) => {
+    async (subPath, offset = 0) => {
       if (!selectedWorkspaceId) return;
 
       setLoading(true);
@@ -128,7 +146,7 @@ export default function FileManager() {
       setFilePreview(null);
       setPreviewError(null);
 
-      let url = `${API_BASE}/files/list?workspaceId=${encodeURIComponent(selectedWorkspaceId)}`;
+      let url = `${API_BASE}/files/list?workspaceId=${encodeURIComponent(selectedWorkspaceId)}&offset=${offset}&limit=${DIRECTORY_PAGE_LIMIT}`;
       if (selectedProjectId) {
         url += `&projectId=${encodeURIComponent(selectedProjectId)}`;
       }
@@ -137,7 +155,7 @@ export default function FileManager() {
       }
 
       try {
-        const res = await fetch(url);
+        const res = await apiFetch(url);
         const data = await res.json();
 
         if (!res.ok) {
@@ -158,7 +176,15 @@ export default function FileManager() {
         });
       } catch (err) {
         setError(err.message);
-        setDirectoryData({ root: '', currentPath: subPath || '/', items: [] });
+        setDirectoryData({
+          root: '',
+          currentPath: subPath || '/',
+          items: [],
+          total: 0,
+          truncated: false,
+          offset: 0,
+          limit: DIRECTORY_PAGE_LIMIT
+        });
       } finally {
         setLoading(false);
       }
@@ -166,10 +192,10 @@ export default function FileManager() {
     [selectedWorkspaceId, selectedProjectId]
   );
 
-  // Trigger directory load when scope or path changes
+  // Trigger directory load when scope, path, or page changes
   useEffect(() => {
-    loadDirectory(currentSubPath);
-  }, [currentSubPath, selectedWorkspaceId, selectedProjectId, loadDirectory]);
+    loadDirectory(currentSubPath, directoryOffset);
+  }, [currentSubPath, directoryOffset, selectedWorkspaceId, selectedProjectId, loadDirectory]);
 
   // Navigation handlers
   const navigateTo = (newSubPath) => {
@@ -180,6 +206,7 @@ export default function FileManager() {
     nextHistory.push(cleanPath);
     setHistory(nextHistory);
     setHistoryIndex(nextHistory.length - 1);
+    setDirectoryOffset(0);
     setCurrentSubPath(cleanPath);
   };
 
@@ -187,6 +214,7 @@ export default function FileManager() {
     if (historyIndex > 0) {
       const newIdx = historyIndex - 1;
       setHistoryIndex(newIdx);
+      setDirectoryOffset(0);
       setCurrentSubPath(history[newIdx]);
     }
   };
@@ -195,6 +223,7 @@ export default function FileManager() {
     if (historyIndex < history.length - 1) {
       const newIdx = historyIndex + 1;
       setHistoryIndex(newIdx);
+      setDirectoryOffset(0);
       setCurrentSubPath(history[newIdx]);
     }
   };
@@ -231,7 +260,7 @@ export default function FileManager() {
     url += `&filePath=${encodeURIComponent(itemPath)}`;
 
     try {
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.message || `Preview failed (HTTP ${res.status})`);
@@ -313,6 +342,9 @@ export default function FileManager() {
               value={selectedWorkspaceId}
               onChange={(e) => {
                 setSelectedWorkspaceId(e.target.value);
+                setSelectedProjectId('');
+                setProjects([]);
+                setDirectoryOffset(0);
                 setCurrentSubPath('');
                 setHistory(['']);
                 setHistoryIndex(0);
@@ -333,6 +365,7 @@ export default function FileManager() {
               value={selectedProjectId}
               onChange={(e) => {
                 setSelectedProjectId(e.target.value);
+                setDirectoryOffset(0);
                 setCurrentSubPath('');
                 setHistory(['']);
                 setHistoryIndex(0);
@@ -390,7 +423,7 @@ export default function FileManager() {
           </button>
           <button
             className="fm-btn-icon"
-            onClick={() => loadDirectory(currentSubPath)}
+            onClick={() => loadDirectory(currentSubPath, directoryOffset)}
             title="Refresh"
           >
             ↻
@@ -449,6 +482,7 @@ export default function FileManager() {
                   className={`fm-tree-node ${selectedProjectId === p.id ? 'active' : ''}`}
                   onClick={() => {
                     setSelectedProjectId(p.id);
+                    setDirectoryOffset(0);
                     navigateTo('');
                   }}
                 >
@@ -579,9 +613,40 @@ export default function FileManager() {
 
       {/* Footer Status Bar */}
       <div className="fm-statusbar">
-        <div>
-          <span>{displayItems.length} items</span>
-          {filterQuery && <span> (filtered from {directoryData.items?.length || 0})</span>}
+        <div className="fm-status-left">
+          {directoryData.truncated || (directoryData.offset || 0) > 0 ? (
+            <>
+              <span>
+                Showing {directoryData.items?.length ? (directoryData.offset || 0) + 1 : 0}–
+                {(directoryData.offset || 0) + (directoryData.items?.length || 0)} of{' '}
+                {directoryData.total ?? directoryData.items?.length ?? 0} items
+              </span>
+              {filterQuery && <span> ({displayItems.length} shown after filter)</span>}
+              <span className="fm-pagination-controls">
+                <button
+                  type="button"
+                  className="fm-page-btn"
+                  disabled={loading || directoryOffset <= 0}
+                  onClick={() => setDirectoryOffset(Math.max(0, directoryOffset - (directoryData.limit || DIRECTORY_PAGE_LIMIT)))}
+                >
+                  ← Prev
+                </button>
+                <button
+                  type="button"
+                  className="fm-page-btn"
+                  disabled={loading || !directoryData.truncated}
+                  onClick={() => setDirectoryOffset(directoryOffset + (directoryData.limit || DIRECTORY_PAGE_LIMIT))}
+                >
+                  Next →
+                </button>
+              </span>
+            </>
+          ) : (
+            <>
+              <span>{displayItems.length} items</span>
+              {filterQuery && <span> (filtered from {directoryData.items?.length || 0})</span>}
+            </>
+          )}
         </div>
         <div>
           <span>Sandboxed Path: {directoryData.currentPath || '/'}</span>
