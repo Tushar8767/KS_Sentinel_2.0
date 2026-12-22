@@ -62,6 +62,10 @@ const SYSTEM_CAPABILITIES = [
   { id: 'system.services.list', name: 'System Services List', version: '1.0.0', description: 'Read-only paginated host operating system services status', enabled: true }
 ];
 
+const PROJECT_CAPABILITIES = [
+  { id: 'project.health.read', name: 'Project Health Read', version: '1.0.0', description: 'Read-only project health diagnostics (Git, dependencies, build, tests, environment, security hygiene)', enabled: true }
+];
+
 class CapabilityRegistry {
   constructor(options = {}) {
     this.capabilities = new Map();
@@ -83,6 +87,9 @@ class CapabilityRegistry {
     }
     if (options.includeSystemCapabilities) {
       this.registerSystemCapabilities();
+    }
+    if (options.includeProjectCapabilities) {
+      this.registerProjectCapabilities();
     }
   }
 
@@ -111,6 +118,16 @@ class CapabilityRegistry {
    */
   registerSystemCapabilities() {
     for (const cap of SYSTEM_CAPABILITIES) {
+      this.registerCapability(cap);
+    }
+    return this;
+  }
+
+  /**
+   * Register Module 16 read-only Project Health capability.
+   */
+  registerProjectCapabilities() {
+    for (const cap of PROJECT_CAPABILITIES) {
       this.registerCapability(cap);
     }
     return this;
@@ -161,5 +178,6 @@ module.exports = {
   CapabilityRegistry,
   FILE_CAPABILITIES,
   GIT_CAPABILITIES,
-  SYSTEM_CAPABILITIES
+  SYSTEM_CAPABILITIES,
+  PROJECT_CAPABILITIES
 };

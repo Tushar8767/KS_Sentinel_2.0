@@ -36,7 +36,8 @@ class LocalSentinelAgent {
     this.capabilities = new CapabilityRegistry({
       includeFileCapabilities: true,
       includeGitCapabilities: true,
-      includeSystemCapabilities: true
+      includeSystemCapabilities: true,
+      includeProjectCapabilities: true
     });
     this.systemProvider = new SystemProvider({ identity: this.identity });
     this.capabilityServer = new CapabilityServer(

@@ -15,6 +15,7 @@ const { GrantVerifier } = require('../security/grantVerifier');
 const { executeFileCapability } = require('../filesystem/fileProvider');
 const { executeGitCapability } = require('../git/gitProvider');
 const { SystemProvider, executeSystemCapability } = require('../machine/systemProvider');
+const { executeProjectCapability } = require('../project/projectHealthProvider');
 
 const UUID_V4_OR_HEX_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_INBOUND_WS_BYTES = 256 * 1024;
@@ -207,6 +208,10 @@ class AgentWsClient {
         result = await this.systemExecutor(capability, params || {}, {
           identity: this.identity,
           systemProvider: this.systemProvider
+        });
+      } else if (capability.startsWith('project.')) {
+        result = await executeProjectCapability(capability, params || {}, {
+          allowedRoots: this.allowedRoots
         });
       } else if (this.capabilityExecutor) {
         result = await this.capabilityExecutor(capability, params || {});

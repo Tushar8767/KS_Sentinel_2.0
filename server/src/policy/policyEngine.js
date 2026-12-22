@@ -87,6 +87,12 @@ const CAPABILITY_RULES = Object.freeze({
     category: 'telemetry',
     description: 'Read-only paginated operating system services status'
   },
+  'project.health.read': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'workspace',
+    description: 'Read-only project health diagnostics (Git, dependencies, build, tests, environment, security hygiene)'
+  },
   'workspace.file.list': {
     riskTier: RISK_TIERS.LOW,
     mutation: false,

@@ -22,6 +22,7 @@ const GitCenter = lazy(() => import('../apps/git/GitCenter'));
 const AICenter = lazy(() => import('../apps/ai/AICenter'));
 const SystemCenter = lazy(() => import('../apps/system/SystemCenter'));
 const ActivityCenter = lazy(() => import('../apps/activity/ActivityCenter'));
+const ProjectHealth = lazy(() => import('../apps/health/ProjectHealth'));
 
 export const appRegistry = [
   {
@@ -59,6 +60,18 @@ export const appRegistry = [
     minWidth: 500,
     minHeight: 360,
     description: 'Sentinel Project lifecycle, workspace development units, and logical host bindings',
+  },
+  {
+    id: 'project-health',
+    name: 'Project Health',
+    icon: '✚',
+    group: 'workspace',
+    component: ProjectHealth,
+    defaultWidth: 860,
+    defaultHeight: 580,
+    minWidth: 480,
+    minHeight: 360,
+    description: 'Read-only project diagnostics (Git, dependencies, build, tests, environment, security) with AI explanation',
   },
   {
     id: 'dashboard',

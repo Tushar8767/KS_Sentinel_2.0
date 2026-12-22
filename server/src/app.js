@@ -31,6 +31,8 @@ const { SystemService } = require('./system/systemService');
 const { createSystemRouter } = require('./system/systemRoutes');
 const { ActivityService } = require('./activity/activityService');
 const { createActivityRouter } = require('./activity/activityRoutes');
+const { ProjectHealthService } = require('./health/projectHealthService');
+const { createProjectHealthRouter } = require('./health/projectHealthRoutes');
 const {
   idParamSchema,
   workspaceCreateSchema,
@@ -197,6 +199,15 @@ function createApp(options = {}) {
     systemService.setPolicyEngine(policyEngine);
   }
   const activityService = options.activityService || new ActivityService({
+    auditLogger
+  });
+  const projectHealthService = options.projectHealthService || new ProjectHealthService({
+    projectStore,
+    fileService,
+    policyEngine,
+    agentRegistry,
+    activityService,
+    aiService,
     auditLogger
   });
   if (typeof agentRegistry.setAgentAuthService === 'function') {
@@ -666,6 +677,11 @@ function createApp(options = {}) {
   projectStore.setWorkspaceStore(workspaceStore);
   workspaceStore.setProjectStore(projectStore);
   app.use('/api/projects', requireOperatorAuth, requireCsrfSafeOrigin);
+  app.use('/api/projects', createProjectHealthRouter(projectHealthService, {
+    requireOperatorAuth,
+    requireCsrfSafeOrigin,
+    explainLimiter: aiLimiter
+  }));
 
   // List Projects (Scoped to workspace)
   app.get('/api/projects', validateQuery(projectListQuerySchema), (req, res) => {
@@ -954,6 +970,7 @@ function createApp(options = {}) {
   app.locals.aiService = aiService;
   app.locals.systemService = systemService;
   app.locals.activityService = activityService;
+  app.locals.projectHealthService = projectHealthService;
   app.locals.auditLogger = auditLogger;
   app.locals.trustProxyFn = app.get('trust proxy fn');
   app.attachWebSocket = (httpServer, wsOptions = {}) => {

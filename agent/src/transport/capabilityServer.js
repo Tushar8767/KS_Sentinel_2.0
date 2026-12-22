@@ -10,6 +10,7 @@ const http = require('http');
 const { executeFileCapability } = require('../filesystem/fileProvider');
 const { executeGitCapability } = require('../git/gitProvider');
 const { SystemProvider, executeSystemCapability } = require('../machine/systemProvider');
+const { executeProjectCapability } = require('../project/projectHealthProvider');
 const { AgentHmacAuth } = require('../security/hmacAuth');
 const { GrantVerifier } = require('../security/grantVerifier');
 
@@ -157,6 +158,10 @@ class CapabilityServer {
           result = await executeSystemCapability(capability, params || {}, {
             identity: this.systemProvider.identity,
             systemProvider: this.systemProvider
+          });
+        } else if (capability.startsWith('project.')) {
+          result = await executeProjectCapability(capability, params || {}, {
+            allowedRoots: this.allowedRoots
           });
         } else if (this.capabilityExecutor) {
           result = await this.capabilityExecutor(capability, params || {});
