@@ -39,6 +39,54 @@ const CAPABILITY_RULES = Object.freeze({
     category: 'telemetry',
     description: 'Read-only host platform, OS, CPU, memory, and storage telemetry'
   },
+  'system.overview.read': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'telemetry',
+    description: 'Read-only host overview and live utilization snapshot'
+  },
+  'system.cpu.read': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'telemetry',
+    description: 'Read-only host CPU core breakdown and utilization telemetry'
+  },
+  'system.memory.read': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'telemetry',
+    description: 'Read-only host RAM capacity and utilization telemetry'
+  },
+  'system.storage.read': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'telemetry',
+    description: 'Read-only mounted drive and storage telemetry'
+  },
+  'system.network.read': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'telemetry',
+    description: 'Read-only host network adapter and IP address inventory'
+  },
+  'system.processes.list': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'telemetry',
+    description: 'Read-only paginated host running process summary'
+  },
+  'system.applications.list': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'telemetry',
+    description: 'Read-only paginated installed application inventory'
+  },
+  'system.services.list': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'telemetry',
+    description: 'Read-only paginated operating system services status'
+  },
   'workspace.file.list': {
     riskTier: RISK_TIERS.LOW,
     mutation: false,
@@ -251,7 +299,7 @@ class PolicyEngine {
 
     // 2. Rakshak LOCKDOWN posture blocks all mutations, AI requests, and workspace access (allows host diagnostics only)
     if (posture === 'LOCKDOWN') {
-      if (capability === 'machine.info.read' && normalizedSource === 'human') {
+      if ((capability === 'machine.info.read' || capability === 'system.overview.read') && normalizedSource === 'human') {
         return {
           ...base,
           decision: POLICY_DECISIONS.ALLOW,

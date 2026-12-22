@@ -251,7 +251,7 @@ test('P5-2 Shell, Window Snap/Tile Bounds, CommandBar & Accessibility', async (t
         ]);
         const { WindowProvider, useWindows, WindowManager, CommandBar, Dock, appRegistry } = mod;
 
-        assert.equal(appRegistry.length, 11);
+        assert.equal(appRegistry.length, 12);
         assert.ok(appRegistry.every((a) => ['workspace', 'control', 'system'].includes(a.group)));
 
         let winApi = null;

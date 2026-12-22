@@ -13,6 +13,7 @@ const { GatewayClient } = require('./transport/gatewayClient');
 const { CapabilityServer } = require('./transport/capabilityServer');
 const { AgentWsClient } = require('./transport/agentWsClient');
 const { getMachineInfo } = require('./machine/machineInfo');
+const { SystemProvider } = require('./machine/systemProvider');
 const defaultConfig = require('./config');
 
 class LocalSentinelAgent {
@@ -34,14 +35,18 @@ class LocalSentinelAgent {
     this.lifecycle = new AgentLifecycle();
     this.capabilities = new CapabilityRegistry({
       includeFileCapabilities: true,
-      includeGitCapabilities: true
+      includeGitCapabilities: true,
+      includeSystemCapabilities: true
     });
+    this.systemProvider = new SystemProvider({ identity: this.identity });
     this.capabilityServer = new CapabilityServer(
       this.identity.agentId,
       this.capabilities,
       {
         agentSecret: this.config.agentSecret,
-        allowedRoots: this.config.allowedWorkspaceRoots
+        allowedRoots: this.config.allowedWorkspaceRoots,
+        identity: this.identity,
+        systemProvider: this.systemProvider
       }
     );
     this.wsClient = new AgentWsClient(
@@ -49,7 +54,8 @@ class LocalSentinelAgent {
       this.identity,
       this.capabilities,
       {
-        logger: this
+        logger: this,
+        systemProvider: this.systemProvider
       }
     );
     this.transport = new GatewayClient(

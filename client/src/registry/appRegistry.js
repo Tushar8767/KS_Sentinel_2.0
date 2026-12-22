@@ -20,6 +20,7 @@ const PolicyBrokerCenter = lazy(() => import('../apps/broker/PolicyBrokerCenter'
 const MachineManager = lazy(() => import('../apps/machines/MachineManager'));
 const GitCenter = lazy(() => import('../apps/git/GitCenter'));
 const AICenter = lazy(() => import('../apps/ai/AICenter'));
+const SystemCenter = lazy(() => import('../apps/system/SystemCenter'));
 
 export const appRegistry = [
   {
@@ -117,6 +118,18 @@ export const appRegistry = [
     minWidth: 500,
     minHeight: 380,
     description: 'Gateway-side AI workspace assistant with policy-gated context and Broker proposals',
+  },
+  {
+    id: 'system-center',
+    name: 'System Center',
+    icon: '◎',
+    group: 'control',
+    component: SystemCenter,
+    defaultWidth: 880,
+    defaultHeight: 580,
+    minWidth: 480,
+    minHeight: 360,
+    description: 'Live host CPU, Memory, Storage, Network, Processes, Applications, and Services',
   },
   {
     id: 'sentinel-home',

@@ -199,6 +199,22 @@ const machineInfoQuerySchema = z.object({
   agentId: z.string().trim().regex(AGENT_SAFE_ID_RE, 'Invalid agentId').optional()
 });
 
+const systemBaseQuerySchema = z.object({
+  agentId: z.string().trim().regex(AGENT_SAFE_ID_RE, 'Invalid agentId').optional()
+}).strict();
+
+const systemListQuerySchema = systemBaseQuerySchema.extend({
+  search: z.string().trim().max(100, 'search query cannot exceed 100 characters').optional(),
+  offset: z.preprocess(
+    parseOptionalIntParam,
+    z.number().int('offset must be an integer').min(0, 'offset must be >= 0').optional()
+  ),
+  limit: z.preprocess(
+    parseOptionalIntParam,
+    z.number().int('limit must be an integer').min(1, 'limit must be >= 1').max(500, 'limit cannot exceed 500').optional()
+  )
+}).strict();
+
 const machineEnrollSchema = z.object({
   agentId: z.string().trim().regex(AGENT_SAFE_ID_RE, 'Invalid agentId format'),
   agentName: z.string().trim().min(1).max(120).optional(),
@@ -359,6 +375,8 @@ module.exports = {
   brokerRejectSchema,
   agentIdParamSchema,
   machineInfoQuerySchema,
+  systemBaseQuerySchema,
+  systemListQuerySchema,
   machineEnrollSchema,
   machineRevokeSchema,
   gitBaseQuerySchema,

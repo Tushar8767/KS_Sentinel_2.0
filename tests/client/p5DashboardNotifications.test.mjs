@@ -289,9 +289,11 @@ test('P5-3 Dashboard Readiness, Notification Filtering & Dock Consolidation', as
         assert.equal(qlBtns.length, appRegistry.length);
         assert.ok(qlBtns.every((b) => b.tagName === 'BUTTON'));
 
-        // Dock filters dockHidden items (9 visible vs 11 registered)
+        // Dock filters dockHidden items cleanly against appRegistry
         const dockItems = findNodes(container, (n) => n.nodeType === 1 && n.className.includes('dock-item'));
-        assert.equal(dockItems.length, 9);
+        const expectedDockCount = appRegistry.filter((a) => !a.dockHidden).length;
+        assert.equal(dockItems.length, expectedDockCount);
+        assert.ok(dockItems.length < appRegistry.length);
 
         // NotificationCenter filter + click-to-open
         await act(async () => {

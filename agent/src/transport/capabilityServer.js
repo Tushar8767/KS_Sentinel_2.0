@@ -9,6 +9,7 @@
 const http = require('http');
 const { executeFileCapability } = require('../filesystem/fileProvider');
 const { executeGitCapability } = require('../git/gitProvider');
+const { SystemProvider, executeSystemCapability } = require('../machine/systemProvider');
 const { AgentHmacAuth } = require('../security/hmacAuth');
 const { GrantVerifier } = require('../security/grantVerifier');
 
@@ -19,6 +20,9 @@ class CapabilityServer {
     this.hmacAuth = new AgentHmacAuth(options.agentSecret);
     this.grantVerifier = options.grantVerifier || new GrantVerifier(options.agentSecret, {
       expectedAgentId: agentId
+    });
+    this.systemProvider = options.systemProvider || new SystemProvider({
+      identity: options.identity || (agentId ? { agentId } : null)
     });
     this.capabilityExecutor = typeof options.capabilityExecutor === 'function' ? options.capabilityExecutor : null;
     this.allowedRoots = options.allowedRoots;
@@ -148,6 +152,11 @@ class CapabilityServer {
         } else if (capability.startsWith('workspace.git.')) {
           result = await executeGitCapability(capability, params || {}, {
             allowedRoots: this.allowedRoots
+          });
+        } else if (capability === 'machine.info.read' || capability.startsWith('system.')) {
+          result = await executeSystemCapability(capability, params || {}, {
+            identity: this.systemProvider.identity,
+            systemProvider: this.systemProvider
           });
         } else if (this.capabilityExecutor) {
           result = await this.capabilityExecutor(capability, params || {});

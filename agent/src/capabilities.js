@@ -51,6 +51,17 @@ const GIT_CAPABILITIES = [
   { id: 'workspace.git.push', name: 'Workspace Git Push', version: '1.0.0', description: 'Non-force push to configured Git remote', enabled: true }
 ];
 
+const SYSTEM_CAPABILITIES = [
+  { id: 'system.overview.read', name: 'System Overview Read', version: '1.0.0', description: 'Read-only host overview and live utilization snapshot', enabled: true },
+  { id: 'system.cpu.read', name: 'System CPU Read', version: '1.0.0', description: 'Read-only host CPU model, core breakdown, and utilization', enabled: true },
+  { id: 'system.memory.read', name: 'System Memory Read', version: '1.0.0', description: 'Read-only host RAM usage and capacity metrics', enabled: true },
+  { id: 'system.storage.read', name: 'System Storage Read', version: '1.0.0', description: 'Read-only logical drive mounts and storage utilization', enabled: true },
+  { id: 'system.network.read', name: 'System Network Read', version: '1.0.0', description: 'Read-only host network adapter and IP address inventory', enabled: true },
+  { id: 'system.processes.list', name: 'System Processes List', version: '1.0.0', description: 'Read-only paginated host running process summary', enabled: true },
+  { id: 'system.applications.list', name: 'System Applications List', version: '1.0.0', description: 'Read-only paginated installed application inventory', enabled: true },
+  { id: 'system.services.list', name: 'System Services List', version: '1.0.0', description: 'Read-only paginated host operating system services status', enabled: true }
+];
+
 class CapabilityRegistry {
   constructor(options = {}) {
     this.capabilities = new Map();
@@ -70,6 +81,9 @@ class CapabilityRegistry {
     if (options.includeGitCapabilities) {
       this.registerGitCapabilities();
     }
+    if (options.includeSystemCapabilities) {
+      this.registerSystemCapabilities();
+    }
   }
 
   /**
@@ -87,6 +101,16 @@ class CapabilityRegistry {
    */
   registerGitCapabilities() {
     for (const cap of GIT_CAPABILITIES) {
+      this.registerCapability(cap);
+    }
+    return this;
+  }
+
+  /**
+   * Register Module 14 read-only System Center capabilities.
+   */
+  registerSystemCapabilities() {
+    for (const cap of SYSTEM_CAPABILITIES) {
       this.registerCapability(cap);
     }
     return this;
@@ -136,5 +160,6 @@ class CapabilityRegistry {
 module.exports = {
   CapabilityRegistry,
   FILE_CAPABILITIES,
-  GIT_CAPABILITIES
+  GIT_CAPABILITIES,
+  SYSTEM_CAPABILITIES
 };

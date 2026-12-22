@@ -14,6 +14,7 @@ const { AgentHmacAuth } = require('../security/hmacAuth');
 const { GrantVerifier } = require('../security/grantVerifier');
 const { executeFileCapability } = require('../filesystem/fileProvider');
 const { executeGitCapability } = require('../git/gitProvider');
+const { SystemProvider, executeSystemCapability } = require('../machine/systemProvider');
 
 const UUID_V4_OR_HEX_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_INBOUND_WS_BYTES = 256 * 1024;
@@ -109,6 +110,8 @@ class AgentWsClient {
     });
     this.fileExecutor = options.fileExecutor || executeFileCapability;
     this.gitExecutor = options.gitExecutor || executeGitCapability;
+    this.systemProvider = options.systemProvider || new SystemProvider({ identity });
+    this.systemExecutor = options.systemExecutor || executeSystemCapability;
     this.capabilityExecutor = typeof options.capabilityExecutor === 'function' ? options.capabilityExecutor : null;
     this.onConnectedChange = typeof options.onConnectedChange === 'function' ? options.onConnectedChange : null;
     this.logger = options.logger || console;
@@ -199,6 +202,11 @@ class AgentWsClient {
       } else if (capability.startsWith('workspace.git.')) {
         result = await this.gitExecutor(capability, params || {}, {
           allowedRoots: this.allowedRoots
+        });
+      } else if (capability === 'machine.info.read' || capability.startsWith('system.')) {
+        result = await this.systemExecutor(capability, params || {}, {
+          identity: this.identity,
+          systemProvider: this.systemProvider
         });
       } else if (this.capabilityExecutor) {
         result = await this.capabilityExecutor(capability, params || {});

@@ -20,6 +20,14 @@ const DEFAULT_CLOCK_SKEW_MS = 5 * 1000;
 
 const READ_ONLY_CAPABILITIES = new Set([
   'machine.info.read',
+  'system.overview.read',
+  'system.cpu.read',
+  'system.memory.read',
+  'system.storage.read',
+  'system.network.read',
+  'system.processes.list',
+  'system.applications.list',
+  'system.services.list',
   'workspace.file.list',
   'workspace.file.stat',
   'workspace.file.read',
