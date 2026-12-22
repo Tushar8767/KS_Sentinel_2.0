@@ -29,6 +29,8 @@ const { AiService } = require('./ai/aiService');
 const { createAiRouter } = require('./ai/aiRoutes');
 const { SystemService } = require('./system/systemService');
 const { createSystemRouter } = require('./system/systemRoutes');
+const { ActivityService } = require('./activity/activityService');
+const { createActivityRouter } = require('./activity/activityRoutes');
 const {
   idParamSchema,
   workspaceCreateSchema,
@@ -194,6 +196,9 @@ function createApp(options = {}) {
   if (typeof systemService.setPolicyEngine === 'function' && (!systemService.policyEngine || options.policyEngine || options.policyStore || options.policyStoragePath)) {
     systemService.setPolicyEngine(policyEngine);
   }
+  const activityService = options.activityService || new ActivityService({
+    auditLogger
+  });
   if (typeof agentRegistry.setAgentAuthService === 'function') {
     agentRegistry.setAgentAuthService(agentAuthService);
   }
@@ -356,6 +361,13 @@ function createApp(options = {}) {
   // --- System Center Routes (Module 14) ---
   app.use('/api/system', fileLimiter);
   app.use('/api/system', createSystemRouter(systemService, {
+    requireOperatorAuth,
+    requireCsrfSafeOrigin
+  }));
+
+  // --- Activity Center Routes (Module 15) ---
+  app.use('/api/activity', fileLimiter);
+  app.use('/api/activity', createActivityRouter(activityService, {
     requireOperatorAuth,
     requireCsrfSafeOrigin
   }));
@@ -941,6 +953,7 @@ function createApp(options = {}) {
   app.locals.gitService = gitService;
   app.locals.aiService = aiService;
   app.locals.systemService = systemService;
+  app.locals.activityService = activityService;
   app.locals.auditLogger = auditLogger;
   app.locals.trustProxyFn = app.get('trust proxy fn');
   app.attachWebSocket = (httpServer, wsOptions = {}) => {

@@ -215,6 +215,27 @@ const systemListQuerySchema = systemBaseQuerySchema.extend({
   )
 }).strict();
 
+const activityQuerySchema = z.object({
+  category: z.enum(['all', 'system', 'git', 'workspace', 'ai', 'security', 'machine', 'agent']).optional(),
+  outcome: z.enum(['all', 'success', 'denied', 'error']).optional(),
+  search: z.string().trim().max(100, 'search query cannot exceed 100 characters').optional(),
+  offset: z.preprocess(
+    parseOptionalIntParam,
+    z.number().int('offset must be an integer').min(0, 'offset must be >= 0').optional()
+  ),
+  limit: z.preprocess(
+    parseOptionalIntParam,
+    z.number().int('limit must be an integer').min(1, 'limit must be >= 1').max(200, 'limit cannot exceed 200').optional()
+  )
+}).strict();
+
+const activitySummaryQuerySchema = z.object({
+  limit: z.preprocess(
+    parseOptionalIntParam,
+    z.number().int('limit must be an integer').min(1, 'limit must be >= 1').max(25, 'limit cannot exceed 25').optional()
+  )
+}).strict();
+
 const machineEnrollSchema = z.object({
   agentId: z.string().trim().regex(AGENT_SAFE_ID_RE, 'Invalid agentId format'),
   agentName: z.string().trim().min(1).max(120).optional(),
@@ -377,6 +398,8 @@ module.exports = {
   machineInfoQuerySchema,
   systemBaseQuerySchema,
   systemListQuerySchema,
+  activityQuerySchema,
+  activitySummaryQuerySchema,
   machineEnrollSchema,
   machineRevokeSchema,
   gitBaseQuerySchema,

@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULT_AUDIT_LOG_PATH = path.resolve(__dirname, '../../data/audit.log');
+const MAX_READ_TAIL_BYTES = 2 * 1024 * 1024;
 const REDACTED_KEYS = new Set([
   'password', 'stepUpPassword', 'passwordHash', 'token', 'secret', 'agentSecret',
   'encryptedSecret', 'masterKey', 'aiApiKey', 'apiKey', 'rawBody', 'cookie', 'authorization', 'content', 'signature', 'sig', 'grantSignature'
@@ -72,11 +73,45 @@ class AuditLogger {
 
   readRecent(limit = 100) {
     if (!this.logPath || !fs.existsSync(this.logPath)) return [];
-    const lines = fs.readFileSync(this.logPath, 'utf8')
+    const safeLimit = Math.min(2000, Math.max(1, Number.isFinite(Number(limit)) ? Math.floor(Number(limit)) : 100));
+
+    let rawText = '';
+    const stat = fs.statSync(this.logPath);
+    if (stat.size <= MAX_READ_TAIL_BYTES) {
+      rawText = fs.readFileSync(this.logPath, 'utf8');
+    } else {
+      const startPos = Math.max(0, stat.size - MAX_READ_TAIL_BYTES);
+      const readLen = stat.size - startPos;
+      const buf = Buffer.allocUnsafe(readLen);
+      const fd = fs.openSync(this.logPath, 'r');
+      try {
+        const bytesRead = fs.readSync(fd, buf, 0, readLen, startPos);
+        rawText = buf.subarray(0, bytesRead).toString('utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+      const firstNewline = rawText.indexOf('\n');
+      if (firstNewline !== -1) {
+        rawText = rawText.slice(firstNewline + 1);
+      }
+    }
+
+    const lines = rawText
       .split(/\r?\n/)
       .filter((line) => line.trim().length > 0);
-    const slice = lines.slice(-Math.max(1, Number(limit) || 100));
-    return slice.map((line) => JSON.parse(line));
+    const slice = lines.slice(-safeLimit);
+    const parsed = [];
+    for (const line of slice) {
+      try {
+        const entry = JSON.parse(line);
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+          parsed.push(entry);
+        }
+      } catch {
+        // Skip malformed or partially flushed JSONL line safely
+      }
+    }
+    return parsed;
   }
 }
 

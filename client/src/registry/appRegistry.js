@@ -21,6 +21,7 @@ const MachineManager = lazy(() => import('../apps/machines/MachineManager'));
 const GitCenter = lazy(() => import('../apps/git/GitCenter'));
 const AICenter = lazy(() => import('../apps/ai/AICenter'));
 const SystemCenter = lazy(() => import('../apps/system/SystemCenter'));
+const ActivityCenter = lazy(() => import('../apps/activity/ActivityCenter'));
 
 export const appRegistry = [
   {
@@ -130,6 +131,18 @@ export const appRegistry = [
     minWidth: 480,
     minHeight: 360,
     description: 'Live host CPU, Memory, Storage, Network, Processes, Applications, and Services',
+  },
+  {
+    id: 'activity-center',
+    name: 'Activity Center',
+    icon: '⏱',
+    group: 'control',
+    component: ActivityCenter,
+    defaultWidth: 880,
+    defaultHeight: 580,
+    minWidth: 480,
+    minHeight: 360,
+    description: 'Unified chronological timeline across system, Git, workspace, AI, security, machine, and agent events',
   },
   {
     id: 'sentinel-home',
