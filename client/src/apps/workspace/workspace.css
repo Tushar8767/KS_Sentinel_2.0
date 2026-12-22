@@ -251,9 +251,9 @@
 }
 
 .workspace-action-btn-close {
-  background: rgba(255, 145, 0, 0.2);
-  color: var(--accent-orange);
-  border: 1px solid rgba(255, 145, 0, 0.4);
+  background: rgba(255, 190, 59, 0.16);
+  color: var(--accent-amber);
+  border: 1px solid rgba(255, 190, 59, 0.4);
   padding: 6px 14px;
   border-radius: 4px;
   font-size: 11px;
