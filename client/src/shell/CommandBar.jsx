@@ -1,12 +1,12 @@
 /**
  * KS Sentinel 2.0 — Command Bar
- * Module 1: Web OS Shell
+ * Module 1: Web OS Shell, keyboard suggestion navigation & window layouts in Phase 5 / P5-2
  *
- * Application launcher foundation. Maps ONLY to registered shell applications.
+ * Application launcher foundation. Maps ONLY to registered shell applications & safe window layouts.
  * No shell/terminal/PowerShell/filesystem/OS commands.
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { searchApps, appRegistry } from '../registry/appRegistry';
 import { useWindows } from '../window/windowStore';
 import { eventBus, EventTypes } from '../events/eventBus';
@@ -14,27 +14,33 @@ import { eventBus, EventTypes } from '../events/eventBus';
 export default function CommandBar({ isOpen, onClose }) {
   const [input, setInput] = useState('');
   const [results, setResults] = useState([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef(null);
-  const { openApp, closeWindow, windows } = useWindows();
+  const { openApp, closeWindow, windows, tileWindows, cascadeWindows } = useWindows();
 
-  // Focus input when opened
   useEffect(() => {
     if (isOpen && inputRef.current) {
       setInput('');
       setResults([]);
+      setSelectedIndex(0);
       inputRef.current.focus();
     }
   }, [isOpen]);
 
-  // Close on Escape
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) return undefined;
     const handleKey = (e) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
+
+  const suggestions = useMemo(() => (input.trim() ? searchApps(input) : []), [input]);
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [input]);
 
   const executeCommand = useCallback(
     (rawInput) => {
@@ -68,6 +74,12 @@ export default function CommandBar({ isOpen, onClose }) {
         } else {
           setResults([{ type: 'error', text: `No application found matching "${arg}"` }]);
         }
+      } else if (cmd === 'tile') {
+        tileWindows();
+        onClose();
+      } else if (cmd === 'cascade') {
+        cascadeWindows();
+        onClose();
       } else if (cmd === 'apps') {
         setResults(
           appRegistry.map((app) => ({
@@ -80,9 +92,14 @@ export default function CommandBar({ isOpen, onClose }) {
           { type: 'info', text: 'Available commands:' },
           { type: 'info', text: '  open <app name>   — Launch or focus an application' },
           { type: 'info', text: '  close <app name>  — Close an application window' },
+          { type: 'info', text: '  tile / cascade    — Arrange visible windows' },
           { type: 'info', text: '  apps              — List all registered applications' },
           { type: 'info', text: '  help              — Show this help text' },
         ]);
+      } else if (suggestions.length > 0) {
+        const chosen = suggestions[selectedIndex] || suggestions[0];
+        openApp(chosen.id);
+        onClose();
       } else {
         setResults([
           { type: 'error', text: `Unknown command: "${trimmed}"` },
@@ -90,7 +107,7 @@ export default function CommandBar({ isOpen, onClose }) {
         ]);
       }
     },
-    [openApp, closeWindow, windows]
+    [openApp, closeWindow, windows, tileWindows, cascadeWindows, onClose, suggestions, selectedIndex]
   );
 
   const handleSubmit = (e) => {
@@ -99,15 +116,23 @@ export default function CommandBar({ isOpen, onClose }) {
     setInput('');
   };
 
+  const handleInputKeyDown = (e) => {
+    if (suggestions.length === 0 || results.length > 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev + 1) % suggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+    }
+  };
+
   const handleSuggestionClick = (appId) => {
     openApp(appId);
     onClose();
   };
 
   if (!isOpen) return null;
-
-  // Live search suggestions
-  const suggestions = input.trim() ? searchApps(input) : [];
 
   return (
     <div className="commandbar-overlay" onClick={onClose}>
@@ -126,26 +151,29 @@ export default function CommandBar({ isOpen, onClose }) {
             type="text"
             aria-label="Command input"
             value={input}
+            onKeyDown={handleInputKeyDown}
             onChange={(e) => {
               setInput(e.target.value);
               setResults([]);
             }}
-            placeholder="Type a command... (help for commands)"
+            placeholder="Search apps or type command (help, tile, cascade)..."
             autoComplete="off"
             spellCheck="false"
           />
         </form>
 
-        {/* Live suggestions */}
         {suggestions.length > 0 && results.length === 0 && (
-          <div className="commandbar-suggestions">
-            {suggestions.map((app) => (
+          <div className="commandbar-suggestions" role="listbox" aria-label="Application suggestions">
+            {suggestions.map((app, idx) => (
               <button
+                type="button"
                 key={app.id}
-                className="commandbar-suggestion"
+                role="option"
+                aria-selected={idx === selectedIndex}
+                className={`commandbar-suggestion ${idx === selectedIndex ? 'commandbar-suggestion-active' : ''}`}
                 onClick={() => handleSuggestionClick(app.id)}
               >
-                <span className="commandbar-suggestion-icon">{app.icon}</span>
+                <span className="commandbar-suggestion-icon" aria-hidden="true">{app.icon}</span>
                 <span className="commandbar-suggestion-name">{app.name}</span>
                 <span className="commandbar-suggestion-desc">{app.description}</span>
               </button>
@@ -153,7 +181,6 @@ export default function CommandBar({ isOpen, onClose }) {
           </div>
         )}
 
-        {/* Command results */}
         {results.length > 0 && (
           <div className="commandbar-results">
             {results.map((r, i) => (
@@ -163,6 +190,12 @@ export default function CommandBar({ isOpen, onClose }) {
             ))}
           </div>
         )}
+
+        <div className="commandbar-footer">
+          <span>↑↓ Navigate</span>
+          <span>↵ Launch / Run</span>
+          <span>Esc Close</span>
+        </div>
       </div>
     </div>
   );

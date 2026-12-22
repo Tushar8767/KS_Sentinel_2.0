@@ -1,6 +1,6 @@
 /**
  * KS Sentinel 2.0 — Window Error Boundary
- * Phase 3 / P3-2: Isolates per-application render errors inside a window frame
+ * Phase 3 / P3-2, styled onto Phase 5 tokens in P5-2
  */
 
 import React from 'react';
@@ -29,36 +29,18 @@ export default class WindowErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div
-          role="alert"
-          style={{
-            padding: '20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-            color: 'var(--text-main)'
-          }}
-        >
-          <div style={{ color: 'var(--accent-red)', fontFamily: 'var(--font-mono)', fontSize: '13px', fontWeight: 600 }}>
+        <div role="alert" className="window-error-boundary">
+          <div className="window-error-title">
             ⚠ {this.props.windowTitle || 'Application'} encountered a runtime error
           </div>
-          <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>
+          <div className="window-error-message">
             {this.state.errorMessage}
           </div>
           <div>
             <button
               type="button"
               onClick={this.handleReset}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '4px',
-                border: '1px solid var(--border-color)',
-                background: 'rgba(0, 229, 255, 0.1)',
-                color: 'var(--accent-cyan)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: '11px',
-                cursor: 'pointer'
-              }}
+              className="ui-btn ui-btn-primary"
             >
               Reload App
             </button>

@@ -1,6 +1,6 @@
 /**
- * KS Sentinel 2.0 — Notification Event Label & Formatting Utilities
- * Phase 3 / P3-2: Complete EventTypes coverage for NotificationCenter
+ * KS Sentinel 2.0 — Notification Event Label, Severity & Formatting Utilities
+ * Phase 3 / P3-2 & Phase 5 / P5-3
  */
 
 export const EVENT_LABELS = {
@@ -36,6 +36,46 @@ export const EVENT_LABELS = {
   GIT_ACTION_EXECUTED: 'Git Action Executed',
   AI_CHAT_COMPLETED: 'AI Analysis Completed'
 };
+
+const SECURITY_EVENT_TYPES = new Set([
+  'FILE_ACCESS_DENIED',
+  'POLICY_MODE_UPDATED',
+  'BROKER_REQUEST_APPROVED',
+  'BROKER_REQUEST_REJECTED',
+  'MACHINE_ENROLLED',
+  'MACHINE_REVOKED',
+  'GIT_ACTION_QUEUED',
+  'GIT_ACTION_EXECUTED',
+  'AI_CHAT_COMPLETED'
+]);
+
+export function getEventSeverity(event) {
+  const type = event?.type || '';
+  if (
+    type === 'FILE_ACCESS_DENIED' ||
+    type === 'BROKER_REQUEST_REJECTED' ||
+    type === 'MACHINE_REVOKED'
+  ) {
+    return 'danger';
+  }
+  if (type === 'POLICY_MODE_UPDATED' || type === 'GIT_ACTION_QUEUED') {
+    return 'warn';
+  }
+  if (
+    type === 'BROKER_REQUEST_APPROVED' ||
+    type === 'MACHINE_ENROLLED' ||
+    type === 'GIT_ACTION_EXECUTED' ||
+    type === 'WORKSPACE_CREATED' ||
+    type === 'PROJECT_CREATED'
+  ) {
+    return 'success';
+  }
+  return 'info';
+}
+
+export function isSecurityEvent(event) {
+  return SECURITY_EVENT_TYPES.has(event?.type || '');
+}
 
 export function getEventDescription(event) {
   const label = EVENT_LABELS[event?.type] || event?.type || 'Event';

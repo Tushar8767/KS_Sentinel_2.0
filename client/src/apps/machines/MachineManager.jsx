@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch, readJsonSafe } from '../../auth/apiClient';
 import { telemetryStore } from '../../services/telemetryStore';
 import { eventBus, EventTypes } from '../../events/eventBus';
+import { AppHeader, AlertBanner } from '../../ui';
 import StepUpModal from '../StepUpModal';
 import '../phase4Apps.css';
 
@@ -121,23 +122,21 @@ export default function MachineManager() {
 
   return (
     <div className="p4-container">
-      <div className="p4-header">
-        <div>
-          <div className="p4-title">MULTI-MACHINE CENTER</div>
-          <div className="p4-subtitle">
-            Per-Agent Identity & Routing • Mode: {multiEnabled ? 'MULTI-AGENT ENABLED' : 'SINGLE-AGENT COMPATIBILITY'}
-          </div>
-        </div>
-        <div className="p4-actions">
-          <button type="button" className="p4-btn p4-btn-primary" onClick={() => setEnrollOpen((v) => !v)}>
-            + Enroll Machine
-          </button>
-          <button type="button" className="p4-btn" onClick={loadMachines}>↻ Refresh</button>
-        </div>
-      </div>
+      <AppHeader
+        title="MULTI-MACHINE CENTER"
+        subtitle={`Per-Agent Identity & Routing • Mode: ${multiEnabled ? 'MULTI-AGENT ENABLED' : 'SINGLE-AGENT COMPATIBILITY'}`}
+        actions={(
+          <>
+            <button type="button" className="p4-btn p4-btn-primary" onClick={() => setEnrollOpen((v) => !v)}>
+              + Enroll Machine
+            </button>
+            <button type="button" className="p4-btn" onClick={loadMachines}>↻ Refresh</button>
+          </>
+        )}
+      />
 
-      {error ? <div className="p4-error" role="alert">{error}</div> : null}
-      {notice ? <div className="p4-info">{notice}</div> : null}
+      {error ? <AlertBanner tone="error" onDismiss={() => setError(null)}>{error}</AlertBanner> : null}
+      {notice ? <AlertBanner tone="info" onDismiss={() => setNotice(null)}>{notice}</AlertBanner> : null}
 
       {enrollResult ? (
         <div className="p4-card" style={{ borderColor: 'var(--accent-green)' }}>

@@ -1,17 +1,12 @@
 /**
  * KS Sentinel 2.0 — Sentinel Workspace Manager Application
- * Module 5: Sentinel Workspace
- *
- * Provides safe workspace lifecycle management:
- * - List, create, activate, close, and delete workspaces.
- * - Manage logical root bindings on the authorized machine.
- * - Monitor associated Local Sentinel Agent status.
- * - Strictly enforces security boundary (no filesystem access).
+ * Module 5: Sentinel Workspace, modernized onto Phase 5 primitives & multi-agent binding (P5-4)
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { eventBus, EventTypes } from '../../events/eventBus';
-import { apiFetch } from '../../auth/apiClient';
+import { apiFetch, readJsonSafe } from '../../auth/apiClient';
+import { ModalDialog, AlertBanner } from '../../ui';
 import './workspace.css';
 
 export default function WorkspaceManager() {
@@ -28,25 +23,36 @@ export default function WorkspaceManager() {
     name: '',
     description: '',
     rootPath: '',
+    agentId: ''
   });
+  const [machines, setMachines] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Delete Confirmation Modal State
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const createNameInputRef = useRef(null);
   const newWsBtnRef = useRef(null);
 
   useEffect(() => {
     if (!showCreateModal) return undefined;
-    if (createNameInputRef.current) {
+    if (createNameInputRef.current && typeof createNameInputRef.current.focus === 'function') {
       createNameInputRef.current.focus();
     }
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        setShowCreateModal(false);
-        if (newWsBtnRef.current) newWsBtnRef.current.focus();
-      }
+    let cancelled = false;
+    apiFetch('/api/machines')
+      .then((res) => readJsonSafe(res, 'Failed to fetch machines'))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.machines)) {
+          setMachines(data.machines);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [showCreateModal, isSubmitting]);
+  }, [showCreateModal]);
 
   // Fetch Workspaces from Gateway
   const fetchWorkspaces = useCallback(async () => {
@@ -54,14 +60,13 @@ export default function WorkspaceManager() {
       setIsLoading(true);
       setError(null);
       const res = await apiFetch('/api/workspaces');
-      if (!res.ok) throw new Error(`Gateway returned status ${res.status}`);
-      const data = await res.json();
-      setWorkspaces(data.workspaces || []);
+      const data = await readJsonSafe(res, 'Failed to fetch workspaces from Gateway');
+      const list = Array.isArray(data) ? data : (data.workspaces || []);
+      setWorkspaces(list);
       setActiveWorkspaceId(data.activeWorkspaceId || null);
 
-      // Default selected to active or first without triggering extra re-fetches
-      if (data.workspaces && data.workspaces.length > 0) {
-        setSelectedId((prev) => prev || data.activeWorkspaceId || data.workspaces[0].id);
+      if (list.length > 0) {
+        setSelectedId((prev) => prev || data.activeWorkspaceId || list[0].id);
       }
     } catch (err) {
       setError(err.message || 'Failed to fetch workspaces from Gateway');
@@ -74,24 +79,17 @@ export default function WorkspaceManager() {
     fetchWorkspaces();
   }, [fetchWorkspaces]);
 
-  // Selected workspace object
   const selectedWs = workspaces.find((w) => w.id === selectedId) || null;
 
-  // Handle Activate / Open Workspace
   const handleActivate = async (id) => {
     try {
       setError(null);
       const res = await apiFetch(`/api/workspaces/${id}/open`, { method: 'POST' });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Failed to activate workspace (${res.status})`);
-      }
-      const updated = await res.json();
+      const updated = await readJsonSafe(res, 'Failed to activate workspace');
       setActiveWorkspaceId(id);
       setActionMessage(`Switched active workspace to "${updated.name}"`);
       setTimeout(() => setActionMessage(null), 3500);
 
-      // Publish Shell Event
       eventBus.publish(EventTypes.WORKSPACE_SWITCHED, {
         workspaceId: updated.id,
         name: updated.name,
@@ -104,23 +102,17 @@ export default function WorkspaceManager() {
     }
   };
 
-  // Handle Close Workspace
   const handleClose = async (id) => {
     try {
       setError(null);
       const res = await apiFetch(`/api/workspaces/${id}/close`, { method: 'POST' });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Failed to close workspace (${res.status})`);
-      }
-      const updated = await res.json();
+      const updated = await readJsonSafe(res, 'Failed to close workspace');
       if (activeWorkspaceId === id) {
         setActiveWorkspaceId(null);
       }
       setActionMessage(`Workspace "${updated.name}" closed.`);
       setTimeout(() => setActionMessage(null), 3500);
 
-      // Publish Shell Event
       eventBus.publish(EventTypes.WORKSPACE_CLOSED, {
         workspaceId: updated.id,
         name: updated.name
@@ -132,32 +124,31 @@ export default function WorkspaceManager() {
     }
   };
 
-  // Handle Delete Workspace
-  const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete workspace "${name}"?`)) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const { id, name } = deleteTarget;
     try {
+      setIsDeleting(true);
       setError(null);
       const res = await apiFetch(`/api/workspaces/${id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Failed to delete workspace (${res.status})`);
-      }
+      await readJsonSafe(res, 'Failed to delete workspace');
       setActionMessage(`Workspace "${name}" removed.`);
       setTimeout(() => setActionMessage(null), 3500);
 
-      // Publish Shell Event
       eventBus.publish(EventTypes.WORKSPACE_DELETED, { workspaceId: id, name });
 
       if (selectedId === id) {
         setSelectedId(null);
       }
+      setDeleteTarget(null);
       fetchWorkspaces();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
-  // Handle Create Workspace Submit
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!createForm.name.trim()) return;
@@ -165,25 +156,25 @@ export default function WorkspaceManager() {
     try {
       setIsSubmitting(true);
       setError(null);
+      const payload = {
+        name: createForm.name.trim(),
+        description: createForm.description.trim(),
+        rootPath: createForm.rootPath.trim(),
+        ...(createForm.agentId ? { agentId: createForm.agentId } : {})
+      };
       const res = await apiFetch('/api/workspaces', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(createForm)
+        body: JSON.stringify(payload)
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Creation failed (${res.status})`);
-      }
-
-      const created = await res.json();
+      const created = await readJsonSafe(res, 'Creation failed');
       setShowCreateModal(false);
-      setCreateForm({ name: '', description: '', rootPath: '' });
+      setCreateForm({ name: '', description: '', rootPath: '', agentId: '' });
       setSelectedId(created.id);
       setActionMessage(`Workspace "${created.name}" created.`);
       setTimeout(() => setActionMessage(null), 3500);
 
-      // Publish Shell Event
       eventBus.publish(EventTypes.WORKSPACE_CREATED, {
         workspaceId: created.id,
         name: created.name,
@@ -204,10 +195,10 @@ export default function WorkspaceManager() {
       <div className="workspace-header-banner">
         <div className="workspace-title-group">
           <span className="workspace-app-title">
-            <span>⧉</span> SENTINEL WORKSPACE MANAGER
+            <span aria-hidden="true">⧉</span> SENTINEL WORKSPACE MANAGER
           </span>
           <span className="workspace-subtitle">
-            Logical workspace bindings & authorized agent association • Module 5
+            Logical workspace bindings &amp; authorized agent association • Multi-Agent Ready
           </span>
         </div>
 
@@ -233,15 +224,15 @@ export default function WorkspaceManager() {
         </div>
       </div>
 
-      {/* Action / Error Banner */}
+      {/* Action / Error Banners */}
       {error && (
-        <div style={{ background: 'rgba(255,82,82,0.15)', color: 'var(--accent-red)', padding: '6px 16px', fontSize: '11px', borderBottom: '1px solid rgba(255,82,82,0.3)' }}>
-          ⚠ {error}
+        <div style={{ padding: '6px 16px' }}>
+          <AlertBanner tone="error" onDismiss={() => setError(null)}>{error}</AlertBanner>
         </div>
       )}
       {actionMessage && (
-        <div style={{ background: 'rgba(0,230,118,0.12)', color: 'var(--accent-green)', padding: '6px 16px', fontSize: '11px', borderBottom: '1px solid rgba(0,230,118,0.3)' }}>
-          ✓ {actionMessage}
+        <div style={{ padding: '6px 16px' }}>
+          <AlertBanner tone="success" onDismiss={() => setActionMessage(null)}>{actionMessage}</AlertBanner>
         </div>
       )}
 
@@ -318,6 +309,7 @@ export default function WorkspaceManager() {
                 <div className="workspace-detail-actions">
                   {selectedWs.id !== activeWorkspaceId ? (
                     <button
+                      type="button"
                       className="workspace-action-btn-activate"
                       onClick={() => handleActivate(selectedWs.id)}
                     >
@@ -325,6 +317,7 @@ export default function WorkspaceManager() {
                     </button>
                   ) : (
                     <button
+                      type="button"
                       className="workspace-action-btn-close"
                       onClick={() => handleClose(selectedWs.id)}
                     >
@@ -333,8 +326,9 @@ export default function WorkspaceManager() {
                   )}
                   {workspaces.length > 1 && (
                     <button
+                      type="button"
                       className="workspace-action-btn-delete"
-                      onClick={() => handleDelete(selectedWs.id, selectedWs.name)}
+                      onClick={() => setDeleteTarget({ id: selectedWs.id, name: selectedWs.name })}
                     >
                       Delete
                     </button>
@@ -344,13 +338,11 @@ export default function WorkspaceManager() {
 
               {/* Info Cards Grid */}
               <div className="workspace-info-grid">
-                {/* ID Card */}
                 <div className="workspace-info-card">
                   <span className="workspace-info-card-label">Workspace Identifier</span>
                   <span className="workspace-info-card-value">{selectedWs.id}</span>
                 </div>
 
-                {/* Root Binding Card */}
                 <div className="workspace-info-card">
                   <span className="workspace-info-card-label">
                     <span>Host Root Binding</span>
@@ -363,7 +355,6 @@ export default function WorkspaceManager() {
                   </span>
                 </div>
 
-                {/* Agent Association Card */}
                 <div className="workspace-info-card">
                   <span className="workspace-info-card-label">
                     <span>Associated Agent</span>
@@ -381,11 +372,10 @@ export default function WorkspaceManager() {
                     </span>
                   </span>
                   <span className="workspace-info-card-value">
-                    {selectedWs.agentId ? selectedWs.agentId : 'None (Independent)'}
+                    {selectedWs.agentId ? selectedWs.agentId : 'Default Host Agent'}
                   </span>
                 </div>
 
-                {/* Timestamps Card */}
                 <div className="workspace-info-card">
                   <span className="workspace-info-card-label">Timeline</span>
                   <span className="workspace-info-card-value" style={{ fontSize: '11px' }}>
@@ -395,100 +385,147 @@ export default function WorkspaceManager() {
                 </div>
               </div>
 
-              {/* Security Boundary Notice */}
               <div className="workspace-security-banner">
-                <span style={{ fontSize: '16px' }}>🛡</span>
+                <span style={{ fontSize: '16px' }} aria-hidden="true">🛡</span>
                 <div>
                   <strong style={{ color: 'var(--text-main)', display: 'block', marginBottom: '2px' }}>
                     Security Boundary Active
                   </strong>
-                  A workspace root binding establishes logical association only. It does not grant arbitrary filesystem browsing, shell execution, or file modifications.
+                  A workspace root binding establishes logical association only. Filesystem and Git capabilities are enforced independently by the host Sentinel Agent.
                 </div>
               </div>
             </>
           ) : (
             <div className="workspace-detail-empty">
-              <span>⧉</span>
+              <span aria-hidden="true">⧉</span>
               <span>Select a workspace to view details or create a new one.</span>
             </div>
           )}
         </div>
       </div>
 
-      {/* 3. Create Modal */}
-      {showCreateModal && (
-        <div className="workspace-modal-overlay" onClick={() => setShowCreateModal(false)}>
-          <div
-            className="workspace-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ws-create-modal-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span id="ws-create-modal-title" className="workspace-modal-title">Create Sentinel Workspace</span>
-            <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div className="workspace-form-group">
-                <label className="workspace-form-label" htmlFor="ws-create-name">Workspace Name *</label>
-                <input
-                  id="ws-create-name"
-                  ref={createNameInputRef}
-                  type="text"
-                  required
-                  className="workspace-form-input"
-                  placeholder="e.g. Sentinel Core Projects"
-                  value={createForm.name}
-                  onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
-                />
-              </div>
-
-              <div className="workspace-form-group">
-                <label className="workspace-form-label" htmlFor="ws-create-root">Local Host Root Path (Optional)</label>
-                <input
-                  id="ws-create-root"
-                  type="text"
-                  className="workspace-form-input"
-                  placeholder="e.g. D:\Projects\MyProject"
-                  value={createForm.rootPath}
-                  onChange={(e) => setCreateForm({ ...createForm, rootPath: e.target.value })}
-                />
-                <span style={{ fontSize: '9px', color: 'var(--text-muted)' }}>
-                  Bound path on the local authorized machine. Directory traversal ('..') is rejected.
-                </span>
-              </div>
-
-              <div className="workspace-form-group">
-                <label className="workspace-form-label" htmlFor="ws-create-desc">Description (Optional)</label>
-                <input
-                  id="ws-create-desc"
-                  type="text"
-                  className="workspace-form-input"
-                  placeholder="Brief note about this workspace"
-                  value={createForm.description}
-                  onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-                />
-              </div>
-
-              <div className="workspace-modal-actions">
-                <button
-                  type="button"
-                  className="workspace-btn-secondary"
-                  onClick={() => setShowCreateModal(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="workspace-btn-primary"
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting ? 'Creating...' : 'Create Workspace'}
-                </button>
-              </div>
-            </form>
+      {/* 3. Create Workspace Modal */}
+      <ModalDialog
+        open={showCreateModal}
+        title="Create Sentinel Workspace"
+        titleId="ws-create-modal-title"
+        busy={isSubmitting}
+        onClose={() => {
+          setShowCreateModal(false);
+          newWsBtnRef.current?.focus?.();
+        }}
+      >
+        <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div className="workspace-form-group">
+            <label className="workspace-form-label" htmlFor="ws-create-name">Workspace Name *</label>
+            <input
+              id="ws-create-name"
+              ref={createNameInputRef}
+              type="text"
+              required
+              autoFocus
+              className="workspace-form-input"
+              placeholder="e.g. Sentinel Core Projects"
+              value={createForm.name}
+              onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+            />
           </div>
+
+          <div className="workspace-form-group">
+            <label className="workspace-form-label" htmlFor="ws-create-root">Local Host Root Path (Optional)</label>
+            <input
+              id="ws-create-root"
+              type="text"
+              className="workspace-form-input"
+              placeholder="e.g. D:\Projects\MyProject"
+              value={createForm.rootPath}
+              onChange={(e) => setCreateForm({ ...createForm, rootPath: e.target.value })}
+            />
+            <span style={{ fontSize: '9px', color: 'var(--text-muted)' }}>
+              Bound path on the local authorized machine. Directory traversal (&apos;..&apos;) is rejected.
+            </span>
+          </div>
+
+          <div className="workspace-form-group">
+            <label className="workspace-form-label" htmlFor="ws-create-agent">Target Machine / Agent (Optional)</label>
+            <input
+              id="ws-create-agent"
+              type="text"
+              list="ws-agent-datalist"
+              className="workspace-form-input"
+              placeholder="Default Active Host Agent (or pick agentId)"
+              value={createForm.agentId}
+              onChange={(e) => setCreateForm({ ...createForm, agentId: e.target.value })}
+            />
+            <datalist id="ws-agent-datalist">
+              {machines.map((m) => (
+                <option key={m.agentId} value={m.agentId}>
+                  {m.agentName || m.agentId} ({m.connected ? 'CONNECTED' : m.state})
+                </option>
+              ))}
+            </datalist>
+          </div>
+
+          <div className="workspace-form-group">
+            <label className="workspace-form-label" htmlFor="ws-create-desc">Description (Optional)</label>
+            <input
+              id="ws-create-desc"
+              type="text"
+              className="workspace-form-input"
+              placeholder="Brief note about this workspace"
+              value={createForm.description}
+              onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+            />
+          </div>
+
+          <div className="workspace-modal-actions">
+            <button
+              type="button"
+              className="workspace-btn-secondary"
+              disabled={isSubmitting}
+              onClick={() => setShowCreateModal(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="workspace-btn-primary"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Creating...' : 'Create Workspace'}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* 4. Delete Confirmation Modal */}
+      <ModalDialog
+        open={Boolean(deleteTarget)}
+        title={`Delete Workspace "${deleteTarget?.name || ''}"?`}
+        description="This removes the workspace definition from Gateway storage. Local host files remain untouched."
+        busy={isDeleting}
+        onClose={() => setDeleteTarget(null)}
+        maxWidth="400px"
+      >
+        <div className="workspace-modal-actions">
+          <button
+            type="button"
+            className="workspace-btn-secondary"
+            disabled={isDeleting}
+            onClick={() => setDeleteTarget(null)}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="workspace-action-btn-delete"
+            disabled={isDeleting}
+            onClick={confirmDelete}
+          >
+            {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+          </button>
         </div>
-      )}
+      </ModalDialog>
     </div>
   );
 }
-

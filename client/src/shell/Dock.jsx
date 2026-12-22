@@ -1,9 +1,6 @@
 /**
  * KS Sentinel 2.0 — Dock / Launcher
- * Module 1: Web OS Shell
- *
- * App launcher reading from the centralized Application Registry.
- * Shows open-app indicators and handles minimized-window restoration.
+ * Module 1: Web OS Shell, grouped layout & status indicators in Phase 5 / P5-2
  */
 
 import React from 'react';
@@ -16,43 +13,50 @@ export default function Dock() {
   const handleDockClick = (appId) => {
     const existing = windows.find((w) => w.appId === appId);
     if (!existing) {
-      // App not open → launch
       openApp(appId);
     } else if (existing.minimized) {
-      // App minimized → restore
       restoreWindow(existing.instanceId);
     } else if (existing.instanceId === activeWindowId) {
-      // App focused → minimize
       minimizeWindow(existing.instanceId);
     } else {
-      // App open but not focused → focus
       focusWindow(existing.instanceId);
     }
   };
 
+  const dockApps = appRegistry.filter((app) => !app.dockHidden);
+
   return (
     <nav className="dock" aria-label="Application launcher">
       <div className="dock-apps" role="toolbar" aria-label="Open and launch applications">
-        {appRegistry.map((app) => {
+        {dockApps.map((app, index) => {
+          const prevApp = index > 0 ? dockApps[index - 1] : null;
+          const showDivider = prevApp && app.group && prevApp.group && app.group !== prevApp.group;
           const win = windows.find((w) => w.appId === app.id);
-          const isOpen = !!win;
+          const isOpen = Boolean(win);
           const isActive = win?.instanceId === activeWindowId;
-          const isMinimized = win?.minimized;
+          const isMinimized = Boolean(win?.minimized);
 
           return (
-            <button
-              type="button"
-              key={app.id}
-              className={`dock-item ${isActive ? 'dock-item-active' : ''} ${isMinimized ? 'dock-item-minimized' : ''}`}
-              onClick={() => handleDockClick(app.id)}
-              title={app.name}
-              aria-label={`Launch or focus ${app.name}`}
-              aria-pressed={isActive}
-            >
-              <span className="dock-icon" aria-hidden="true">{app.icon}</span>
-              <span className="dock-label">{app.name}</span>
-              {isOpen && <span className="dock-indicator" aria-hidden="true" />}
-            </button>
+            <React.Fragment key={app.id}>
+              {showDivider ? <span className="dock-divider" aria-hidden="true" /> : null}
+              <button
+                type="button"
+                className={`dock-item ${isActive ? 'dock-item-active' : ''} ${isMinimized ? 'dock-item-minimized' : ''}`}
+                onClick={() => handleDockClick(app.id)}
+                title={`${app.name} — ${app.description}`}
+                aria-label={`${isMinimized ? 'Restore' : isOpen ? 'Focus' : 'Launch'} ${app.name}`}
+                aria-pressed={isActive}
+              >
+                <span className="dock-icon" aria-hidden="true">{app.icon}</span>
+                <span className="dock-label">{app.name}</span>
+                {isOpen && (
+                  <span
+                    className={`dock-indicator ${isMinimized ? 'dock-indicator-minimized' : ''}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </React.Fragment>
           );
         })}
       </div>

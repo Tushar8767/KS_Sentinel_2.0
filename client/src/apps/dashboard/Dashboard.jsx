@@ -11,33 +11,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useWindows } from '../../window/windowStore';
 import { appRegistry } from '../../registry/appRegistry';
 import { eventBus, EventTypes } from '../../events/eventBus';
-import { apiFetch } from '../../auth/apiClient';
+import { apiFetch, readJsonSafe } from '../../auth/apiClient';
 import { telemetryStore } from '../../services/telemetryStore';
+import { formatBytes, formatUptime } from '../../utils/formatters';
 import './dashboard.css';
-
-function formatBytes(bytes) {
-  if (!bytes || isNaN(bytes)) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let i = 0;
-  let val = Number(bytes);
-  while (val >= 1024 && i < units.length - 1) {
-    val /= 1024;
-    i++;
-  }
-  return `${val.toFixed(1)} ${units[i]}`;
-}
-
-function formatUptime(seconds) {
-  if (!seconds || isNaN(seconds)) return '0m';
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const parts = [];
-  if (days > 0) parts.push(`${days}d`);
-  if (hours > 0) parts.push(`${hours}h`);
-  parts.push(`${minutes}m`);
-  return parts.join(' ');
-}
 
 export default function Dashboard() {
   const { windows, activeWindowId, openApp, focusWindow } = useWindows();
@@ -47,7 +24,7 @@ export default function Dashboard() {
   const [activeWorkspace, setActiveWorkspace] = useState(null);
   const [activeProject, setActiveProject] = useState(null);
   const [machinesSummary, setMachinesSummary] = useState({ total: 0, online: 0 });
-  const [policySummary, setPolicySummary] = useState({ mode: 'standard', defaultPosture: 'UNKNOWN' });
+  const [policySummary, setPolicySummary] = useState({ mode: 'standard', defaultPosture: 'UNKNOWN', mutationGateOpen: true });
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [aiStatus, setAiStatus] = useState({ configured: false, provider: 'openai' });
   const [lastChecked, setLastChecked] = useState(null);
@@ -59,10 +36,7 @@ export default function Dashboard() {
 
     // 1. Gateway Health
     apiFetch('/api/health')
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-        return res.json();
-      })
+      .then((res) => readJsonSafe(res, 'Gateway health failed'))
       .then((data) => {
         setGatewayStatus(data.status === 'ok' ? 'online' : 'unhealthy');
         setLastChecked(new Date().toLocaleTimeString());
@@ -74,10 +48,7 @@ export default function Dashboard() {
 
     // 2. Agent Connection Status (Module 3)
     apiFetch('/api/agent/status')
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-        return res.json();
-      })
+      .then((res) => readJsonSafe(res, 'Agent status failed'))
       .then((data) => {
         setAgentStatus(data);
       })
@@ -87,7 +58,7 @@ export default function Dashboard() {
 
     // 3. Active Workspace (Module 5)
     apiFetch('/api/workspaces/active')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => readJsonSafe(res, 'Active workspace query failed'))
       .then((data) => {
         if (data && data.active && data.workspace) {
           setActiveWorkspace(data.workspace);
@@ -99,7 +70,7 @@ export default function Dashboard() {
 
     // 4. Active Project (Module 6)
     apiFetch('/api/projects/active')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => readJsonSafe(res, 'Active project query failed'))
       .then((data) => {
         if (data && data.active && data.project) {
           setActiveProject(data.project);
@@ -111,7 +82,7 @@ export default function Dashboard() {
 
     // 5. Phase 4 Operational Summaries (Multi-Machine, Policy/Rakshak UNKNOWN, Broker, AI)
     apiFetch('/api/machines')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => readJsonSafe(res, 'Machines summary failed'))
       .then((data) => {
         const list = data?.machines || [];
         setMachinesSummary({
@@ -122,19 +93,20 @@ export default function Dashboard() {
       .catch(() => {});
 
     apiFetch('/api/policy/rules')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => readJsonSafe(res, 'Policy summary failed'))
       .then((data) => {
         if (data) {
           setPolicySummary({
             mode: data.mode || 'standard',
-            defaultPosture: data.defaultPosture || 'UNKNOWN'
+            defaultPosture: data.defaultPosture || 'UNKNOWN',
+            mutationGateOpen: Boolean(data.mutationGateOpen)
           });
         }
       })
       .catch(() => {});
 
     apiFetch('/api/broker/requests?status=PENDING_APPROVAL')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => readJsonSafe(res, 'Broker queue failed'))
       .then((data) => {
         if (data && Array.isArray(data.requests)) {
           setPendingApprovals(data.requests.length);
@@ -143,7 +115,7 @@ export default function Dashboard() {
       .catch(() => {});
 
     apiFetch('/api/ai/status')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => readJsonSafe(res, 'AI status failed'))
       .then((data) => {
         if (data) setAiStatus(data);
       })
@@ -229,7 +201,7 @@ export default function Dashboard() {
             </span>
           </div>
           <span className="dashboard-subtitle">
-            KS Sentinel Virtual Operating Environment • Baseline: Module 6
+            KS Sentinel Virtual Operating Environment • Security Phases 0–4 Active
           </span>
         </div>
         <div className="dashboard-header-actions">
@@ -309,10 +281,10 @@ export default function Dashboard() {
           </span>
         </div>
 
-        <div
-          className="dashboard-metric-card"
+        <button
+          type="button"
+          className="dashboard-metric-card dashboard-metric-card-btn"
           onClick={() => openApp('workspace-manager')}
-          style={{ cursor: 'pointer' }}
           title="Click to open Workspace Manager"
         >
           <span className="dashboard-metric-label">Active Workspace</span>
@@ -335,12 +307,12 @@ export default function Dashboard() {
                 : 'Unbound Root'
               : 'Click to Select'}
           </span>
-        </div>
+        </button>
 
-        <div
-          className="dashboard-metric-card"
+        <button
+          type="button"
+          className="dashboard-metric-card dashboard-metric-card-btn"
           onClick={() => openApp('project-manager')}
-          style={{ cursor: 'pointer' }}
           title="Click to open Project Manager"
         >
           <span className="dashboard-metric-label">Active Project</span>
@@ -363,12 +335,12 @@ export default function Dashboard() {
                 : 'Unbound Sub-path'
               : 'Click to Select'}
           </span>
-        </div>
+        </button>
 
-        <div
-          className="dashboard-metric-card"
+        <button
+          type="button"
+          className="dashboard-metric-card dashboard-metric-card-btn"
           onClick={() => openApp('machine-manager')}
-          style={{ cursor: 'pointer' }}
           title="Open Multi-Machine Center"
         >
           <span className="dashboard-metric-label">Machines</span>
@@ -376,25 +348,25 @@ export default function Dashboard() {
             {machinesSummary.online} / {machinesSummary.total} ONLINE
           </span>
           <span className="dashboard-metric-detail">Multi-Agent Roster</span>
-        </div>
+        </button>
 
-        <div
-          className="dashboard-metric-card"
+        <button
+          type="button"
+          className="dashboard-metric-card dashboard-metric-card-btn"
           onClick={() => openApp('broker-policy')}
-          style={{ cursor: 'pointer' }}
           title="Open Policy Engine & Execution Broker"
         >
           <span className="dashboard-metric-label">Policy &amp; Broker</span>
-          <span className="dashboard-metric-value" style={{ color: pendingApprovals > 0 ? '#ffbe3b' : 'var(--accent-green)', fontSize: '13px' }}>
+          <span className="dashboard-metric-value" style={{ color: pendingApprovals > 0 ? 'var(--accent-amber)' : 'var(--accent-green)', fontSize: '13px' }}>
             {policySummary.mode.toUpperCase()} ({pendingApprovals} Pending)
           </span>
           <span className="dashboard-metric-detail">Rakshak: {policySummary.defaultPosture} (Deferred)</span>
-        </div>
+        </button>
 
-        <div
-          className="dashboard-metric-card"
+        <button
+          type="button"
+          className="dashboard-metric-card dashboard-metric-card-btn"
           onClick={() => openApp('git-center')}
-          style={{ cursor: 'pointer' }}
           title="Open Controlled Git Center"
         >
           <span className="dashboard-metric-label">Git Integration</span>
@@ -402,12 +374,12 @@ export default function Dashboard() {
             BROKER GATED
           </span>
           <span className="dashboard-metric-detail">Open Git Center</span>
-        </div>
+        </button>
 
-        <div
-          className="dashboard-metric-card"
+        <button
+          type="button"
+          className="dashboard-metric-card dashboard-metric-card-btn"
           onClick={() => openApp('ai-center')}
-          style={{ cursor: 'pointer' }}
           title="Open AI Center"
         >
           <span className="dashboard-metric-label">AI Center</span>
@@ -415,7 +387,7 @@ export default function Dashboard() {
             {aiStatus.configured ? aiStatus.provider.toUpperCase() : 'UNCONFIGURED'}
           </span>
           <span className="dashboard-metric-detail">AI ≠ Authority</span>
-        </div>
+        </button>
       </div>
 
       {/* 3. Remote Machine Telemetry (Module 4: Read-Only) */}
@@ -606,26 +578,48 @@ export default function Dashboard() {
 
           <div className="readiness-item">
             <div className="readiness-item-info">
-              <span className="readiness-name">Trust & Policy Engine</span>
-              <span className="readiness-role">Access Authorization (Mod 21)</span>
+              <span className="readiness-name">Trust &amp; Policy Engine</span>
+              <span className="readiness-role">Access Authorization (P4-1)</span>
             </div>
-            <span className="dashboard-badge dashboard-badge-pending">PENDING</span>
+            <span className={`dashboard-badge dashboard-badge-${policySummary.mode === 'standard' ? 'online' : 'checking'}`}>
+              {policySummary.mode.toUpperCase()}
+            </span>
           </div>
 
           <div className="readiness-item">
             <div className="readiness-item-info">
               <span className="readiness-name">Execution Broker</span>
-              <span className="readiness-role">Capability Gatekeeper (Mod 22)</span>
+              <span className="readiness-role">Signed Grant Gatekeeper (P4-2)</span>
             </div>
-            <span className="dashboard-badge dashboard-badge-pending">NOT ACTIVE</span>
+            <span
+              className={`dashboard-badge dashboard-badge-${
+                policySummary.mutationGateOpen
+                  ? (pendingApprovals > 0 ? 'checking' : 'online')
+                  : 'pending'
+              }`}
+            >
+              {policySummary.mutationGateOpen
+                ? (pendingApprovals > 0 ? `${pendingApprovals} PENDING` : 'GRANT GATED')
+                : 'LOCKED'}
+            </span>
           </div>
 
           <div className="readiness-item">
             <div className="readiness-item-info">
-              <span className="readiness-name">Authentication & Sessions</span>
-              <span className="readiness-role">Session Governance (Mod 26)</span>
+              <span className="readiness-name">Authentication &amp; Sessions</span>
+              <span className="readiness-role">HttpOnly Session + HMAC Agent (Phase 0)</span>
             </div>
-            <span className="dashboard-badge dashboard-badge-pending">PENDING</span>
+            <span className="dashboard-badge dashboard-badge-online">ENFORCED</span>
+          </div>
+
+          <div className="readiness-item">
+            <div className="readiness-item-info">
+              <span className="readiness-name">Rakshak Telemetry</span>
+              <span className="readiness-role">External HTTPS Posture (P4-6)</span>
+            </div>
+            <span className="dashboard-badge dashboard-badge-pending">
+              {policySummary.defaultPosture} (DEFERRED)
+            </span>
           </div>
         </div>
       </div>
@@ -646,7 +640,8 @@ export default function Dashboard() {
             const isActive = openInstance?.instanceId === activeWindowId;
 
             return (
-              <div
+              <button
+                type="button"
                 key={app.id}
                 className="quick-launch-card"
                 onClick={() => {
@@ -657,7 +652,7 @@ export default function Dashboard() {
                   }
                 }}
               >
-                <span className="quick-launch-icon">{app.icon}</span>
+                <span className="quick-launch-icon" aria-hidden="true">{app.icon}</span>
                 <div className="quick-launch-details">
                   <span className="quick-launch-name">{app.name}</span>
                   <span className="quick-launch-status">
@@ -670,7 +665,7 @@ export default function Dashboard() {
                       : 'Click to Launch'}
                   </span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -708,16 +703,27 @@ export default function Dashboard() {
                 evt.type === EventTypes.WORKSPACE_SWITCHED ||
                 evt.type === EventTypes.PROJECT_CREATED ||
                 evt.type === EventTypes.PROJECT_OPENED ||
-                evt.type === EventTypes.PROJECT_SWITCHED
+                evt.type === EventTypes.PROJECT_SWITCHED ||
+                evt.type === EventTypes.BROKER_REQUEST_APPROVED ||
+                evt.type === EventTypes.MACHINE_ENROLLED ||
+                evt.type === EventTypes.GIT_ACTION_EXECUTED
               ) rowClass += ' activity-row-opened';
               else if (
                 evt.type === EventTypes.APP_CLOSED ||
                 evt.type === EventTypes.WORKSPACE_CLOSED ||
                 evt.type === EventTypes.WORKSPACE_DELETED ||
                 evt.type === EventTypes.PROJECT_CLOSED ||
-                evt.type === EventTypes.PROJECT_DELETED
+                evt.type === EventTypes.PROJECT_DELETED ||
+                evt.type === EventTypes.BROKER_REQUEST_REJECTED ||
+                evt.type === EventTypes.MACHINE_REVOKED ||
+                evt.type === EventTypes.FILE_ACCESS_DENIED
               ) rowClass += ' activity-row-closed';
-              else if (evt.type === EventTypes.WINDOW_FOCUSED) rowClass += ' activity-row-focused';
+              else if (
+                evt.type === EventTypes.WINDOW_FOCUSED ||
+                evt.type === EventTypes.POLICY_MODE_UPDATED ||
+                evt.type === EventTypes.GIT_ACTION_QUEUED ||
+                evt.type === EventTypes.AI_CHAT_COMPLETED
+              ) rowClass += ' activity-row-focused';
               else if (evt.type === EventTypes.WINDOW_MINIMIZED) rowClass += ' activity-row-minimized';
 
               const detail =

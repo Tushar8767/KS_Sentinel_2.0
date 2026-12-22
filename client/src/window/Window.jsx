@@ -24,6 +24,7 @@ export default function Window({
   onClose,
   onMinimize,
   onMaximize,
+  onSnap,
   onFocus,
   onMove,
   onResize,
@@ -157,24 +158,52 @@ export default function Window({
         zIndex: windowData.zIndex,
       };
 
+  const titleId = `win-title-${windowData.instanceId}`;
+
   return (
     <div
       className={`sentinel-window ${isActive ? 'window-focused' : 'window-unfocused'} ${frame.maximized ? 'window-maximized' : ''}`}
       style={style}
       role="dialog"
-      aria-label={windowData.title}
+      aria-labelledby={titleId}
       onPointerDown={onFocus}
     >
       {/* Title Bar */}
       <div
         className="window-titlebar"
+        onDoubleClick={(e) => {
+          if (e.target.closest('.window-control-btn')) return;
+          onMaximize();
+        }}
         onPointerDown={handleDragPointerDown}
         onPointerMove={handleDragPointerMove}
         onPointerUp={handleDragPointerUp}
       >
         <span className="window-icon" aria-hidden="true">{windowData.icon}</span>
-        <span className="window-title">{windowData.title}</span>
+        <span id={titleId} className="window-title">{windowData.title}</span>
         <div className="window-controls">
+          {onSnap ? (
+            <>
+              <button
+                type="button"
+                className="window-control-btn window-control-snap"
+                onClick={(e) => { e.stopPropagation(); onSnap('left', viewport); }}
+                title="Snap Left (Alt+Shift+←)"
+                aria-label={`Snap ${windowData.title} left`}
+              >
+                ◧
+              </button>
+              <button
+                type="button"
+                className="window-control-btn window-control-snap"
+                onClick={(e) => { e.stopPropagation(); onSnap('right', viewport); }}
+                title="Snap Right (Alt+Shift+→)"
+                aria-label={`Snap ${windowData.title} right`}
+              >
+                ◨
+              </button>
+            </>
+          ) : null}
           <button
             type="button"
             className="window-control-btn window-control-minimize"

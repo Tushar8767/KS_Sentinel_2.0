@@ -117,3 +117,33 @@ export function clampWindowResize({
 
   return { width: newW, height: newH, x: newX, y: newY };
 }
+
+export function computeSnapBounds(side, viewport) {
+  const vw = Math.max(320, Number(viewport?.width) || 1280);
+  const vh = Math.max(320, Number(viewport?.height) || 800);
+  const desktopH = Math.max(200, vh - TOPBAR_HEIGHT - DOCK_HEIGHT);
+
+  if (side === 'left') {
+    return {
+      x: 0,
+      y: TOPBAR_HEIGHT,
+      width: Math.max(280, Math.floor(vw / 2)),
+      height: desktopH
+    };
+  }
+  if (side === 'right') {
+    const leftW = Math.floor(vw / 2);
+    return {
+      x: leftW,
+      y: TOPBAR_HEIGHT,
+      width: Math.max(280, vw - leftW),
+      height: desktopH
+    };
+  }
+  return {
+    x: Math.max(0, Math.floor(vw * 0.08)),
+    y: TOPBAR_HEIGHT + Math.max(0, Math.floor(desktopH * 0.06)),
+    width: Math.max(300, Math.floor(vw * 0.84)),
+    height: Math.max(220, Math.floor(desktopH * 0.88))
+  };
+}

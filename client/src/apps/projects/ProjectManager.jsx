@@ -1,17 +1,12 @@
 /**
  * KS Sentinel 2.0 — Sentinel Project Manager Application
- * Module 6: Projects
- *
- * Provides safe project lifecycle management:
- * - Scoped strictly to the active Sentinel Workspace.
- * - List, create, activate, close, and delete projects.
- * - Manage logical project sub-path bindings on the authorized host machine.
- * - Strictly enforces security boundary (no filesystem browsing, no git, no shell).
+ * Module 6: Projects, modernized onto Phase 5 primitives & accessibility in P5-4
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { eventBus, EventTypes } from '../../events/eventBus';
-import { apiFetch } from '../../auth/apiClient';
+import { apiFetch, readJsonSafe } from '../../auth/apiClient';
+import { ModalDialog, AlertBanner } from '../../ui';
 import './projects.css';
 
 export default function ProjectManager() {
@@ -23,7 +18,6 @@ export default function ProjectManager() {
   const [error, setError] = useState(null);
   const [actionMessage, setActionMessage] = useState(null);
 
-  // Create Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState({
     name: '',
@@ -34,34 +28,41 @@ export default function ProjectManager() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Fetch Active Workspace & Projects
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const createNameInputRef = useRef(null);
+  const newProjBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (showCreateModal && createNameInputRef.current && typeof createNameInputRef.current.focus === 'function') {
+      createNameInputRef.current.focus();
+    }
+  }, [showCreateModal]);
+
   const fetchActiveWorkspaceAndProjects = useCallback(async () => {
     try {
       setIsLoading(true);
       setError(null);
 
-      // 1. Get active workspace
       const wsRes = await apiFetch('/api/workspaces/active');
-      if (!wsRes.ok) throw new Error(`Workspace query failed (${wsRes.status})`);
-      const wsData = await wsRes.json();
+      const wsData = await readJsonSafe(wsRes, 'Workspace query failed');
 
       if (wsData && wsData.active && wsData.workspace) {
         setActiveWorkspace(wsData.workspace);
         const wsId = wsData.workspace.id;
 
-        // 2. Fetch projects for this workspace
         const projRes = await apiFetch(`/api/projects?workspaceId=${encodeURIComponent(wsId)}`);
-        if (!projRes.ok) throw new Error(`Project query failed (${projRes.status})`);
-        const projData = await projRes.json();
+        const projData = await readJsonSafe(projRes, 'Project query failed');
 
-        setProjects(projData.projects || []);
+        const list = projData.projects || [];
+        setProjects(list);
         setActiveProjectId(projData.activeProjectId || null);
 
-        // Retain or set selected project
-        if (projData.projects && projData.projects.length > 0) {
+        if (list.length > 0) {
           setSelectedId((prev) => {
-            if (prev && projData.projects.some((p) => p.id === prev)) return prev;
-            return projData.activeProjectId || projData.projects[0].id;
+            if (prev && list.some((p) => p.id === prev)) return prev;
+            return projData.activeProjectId || list[0].id;
           });
         } else {
           setSelectedId(null);
@@ -83,10 +84,7 @@ export default function ProjectManager() {
     fetchActiveWorkspaceAndProjects();
 
     const unsubscribe = eventBus.subscribe('*', (evt) => {
-      if (
-        evt.type &&
-        (evt.type.startsWith('WORKSPACE_') || evt.type.startsWith('PROJECT_'))
-      ) {
+      if (evt.type && (evt.type.startsWith('WORKSPACE_') || evt.type.startsWith('PROJECT_'))) {
         fetchActiveWorkspaceAndProjects();
       }
     });
@@ -94,24 +92,17 @@ export default function ProjectManager() {
     return unsubscribe;
   }, [fetchActiveWorkspaceAndProjects]);
 
-  // Selected project object
   const selectedProj = projects.find((p) => p.id === selectedId) || null;
 
-  // Handle Activate / Open Project
   const handleActivate = async (id) => {
     try {
       setError(null);
       const res = await apiFetch(`/api/projects/${id}/open`, { method: 'POST' });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Failed to activate project (${res.status})`);
-      }
-      const updated = await res.json();
+      const updated = await readJsonSafe(res, 'Failed to activate project');
       setActiveProjectId(id);
       setActionMessage(`Active project set to "${updated.name}"`);
       setTimeout(() => setActionMessage(null), 3500);
 
-      // Publish Shell Event
       eventBus.publish(EventTypes.PROJECT_SWITCHED, {
         projectId: updated.id,
         name: updated.name,
@@ -125,23 +116,17 @@ export default function ProjectManager() {
     }
   };
 
-  // Handle Close Project
   const handleClose = async (id) => {
     try {
       setError(null);
       const res = await apiFetch(`/api/projects/${id}/close`, { method: 'POST' });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Failed to close project (${res.status})`);
-      }
-      const updated = await res.json();
+      const updated = await readJsonSafe(res, 'Failed to close project');
       if (activeProjectId === id) {
         setActiveProjectId(null);
       }
       setActionMessage(`Project "${updated.name}" closed.`);
       setTimeout(() => setActionMessage(null), 3500);
 
-      // Publish Shell Event
       eventBus.publish(EventTypes.PROJECT_CLOSED, {
         projectId: updated.id,
         name: updated.name,
@@ -154,20 +139,17 @@ export default function ProjectManager() {
     }
   };
 
-  // Handle Delete Project
-  const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete project "${name}"?`)) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const { id, name } = deleteTarget;
     try {
+      setIsDeleting(true);
       setError(null);
       const res = await apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Failed to delete project (${res.status})`);
-      }
+      await readJsonSafe(res, 'Failed to delete project');
       setActionMessage(`Project "${name}" removed.`);
       setTimeout(() => setActionMessage(null), 3500);
 
-      // Publish Shell Event
       eventBus.publish(EventTypes.PROJECT_DELETED, {
         projectId: id,
         name,
@@ -177,13 +159,15 @@ export default function ProjectManager() {
       if (selectedId === id) {
         setSelectedId(null);
       }
+      setDeleteTarget(null);
       fetchActiveWorkspaceAndProjects();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
-  // Handle Create Project Submit
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!createForm.name.trim() || !activeWorkspace) return;
@@ -211,19 +195,13 @@ export default function ProjectManager() {
         body: JSON.stringify(payload)
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.message || `Creation failed (${res.status})`);
-      }
-
-      const created = await res.json();
+      const created = await readJsonSafe(res, 'Creation failed');
       setShowCreateModal(false);
       setCreateForm({ name: '', description: '', rootPath: '', type: 'general', tags: '' });
       setSelectedId(created.id);
       setActionMessage(`Project "${created.name}" created.`);
       setTimeout(() => setActionMessage(null), 3500);
 
-      // Publish Shell Event
       eventBus.publish(EventTypes.PROJECT_CREATED, {
         projectId: created.id,
         name: created.name,
@@ -245,15 +223,16 @@ export default function ProjectManager() {
       <div className="project-header-banner">
         <div className="project-title-group">
           <span className="project-app-title">
-            <span>◲</span> SENTINEL PROJECTS MANAGER
+            <span aria-hidden="true">◲</span> SENTINEL PROJECTS MANAGER
           </span>
           <span className="project-subtitle">
-            Logical project units & workspace lifecycle management • Module 6
+            Logical project units &amp; workspace lifecycle management • Module 6
           </span>
         </div>
 
         <div className="project-header-actions">
           <button
+            type="button"
             className="project-btn-secondary"
             onClick={fetchActiveWorkspaceAndProjects}
             title="Refresh projects"
@@ -261,10 +240,13 @@ export default function ProjectManager() {
             ↻ Refresh
           </button>
           <button
+            ref={newProjBtnRef}
+            type="button"
             className="project-btn-primary"
             onClick={() => setShowCreateModal(true)}
             disabled={!activeWorkspace}
             title={!activeWorkspace ? 'Activate a workspace first' : 'Create new project'}
+            aria-label="Create new project"
           >
             + New Project
           </button>
@@ -277,12 +259,12 @@ export default function ProjectManager() {
           <span className="project-ws-label">Parent Workspace:</span>
           {activeWorkspace ? (
             <span className="project-ws-badge">
-              <span>⧉</span>
+              <span aria-hidden="true">⧉</span>
               <strong>{activeWorkspace.name}</strong>
               <span style={{ fontSize: '9px', color: 'var(--text-muted)' }}>({activeWorkspace.id})</span>
             </span>
           ) : (
-            <span style={{ color: 'var(--accent-orange)', fontFamily: 'var(--font-mono)' }}>
+            <span style={{ color: 'var(--accent-amber)', fontFamily: 'var(--font-mono)' }}>
               No Active Workspace Selected
             </span>
           )}
@@ -294,37 +276,19 @@ export default function ProjectManager() {
         )}
       </div>
 
-      {/* Action / Error Banner */}
       {error && (
-        <div
-          style={{
-            background: 'rgba(255,82,82,0.15)',
-            color: 'var(--accent-red)',
-            padding: '6px 16px',
-            fontSize: '11px',
-            borderBottom: '1px solid rgba(255,82,82,0.3)'
-          }}
-        >
-          ⚠ {error}
+        <div style={{ padding: '6px 16px' }}>
+          <AlertBanner tone="error" onDismiss={() => setError(null)}>{error}</AlertBanner>
         </div>
       )}
       {actionMessage && (
-        <div
-          style={{
-            background: 'rgba(0,230,118,0.12)',
-            color: 'var(--accent-green)',
-            padding: '6px 16px',
-            fontSize: '11px',
-            borderBottom: '1px solid rgba(0,230,118,0.3)'
-          }}
-        >
-          ✓ {actionMessage}
+        <div style={{ padding: '6px 16px' }}>
+          <AlertBanner tone="success" onDismiss={() => setActionMessage(null)}>{actionMessage}</AlertBanner>
         </div>
       )}
 
       {/* 2. Content Split */}
       <div className="project-content-split">
-        {/* Left: Projects List */}
         <div className="project-list-column">
           <div className="project-list-header">
             <span>WORKSPACE PROJECTS ({projects.length})</span>
@@ -340,34 +304,45 @@ export default function ProjectManager() {
             </div>
           ) : projects.length === 0 ? (
             <div style={{ padding: '20px', color: 'var(--text-muted)', fontSize: '11px', textAlign: 'center' }}>
-              No projects in this workspace. Click "+ New Project" to add one.
+              No projects in this workspace. Click &quot;+ New Project&quot; to add one.
             </div>
           ) : (
-            projects.map((proj) => {
-              const isActive = proj.id === activeProjectId;
-              const isSelected = proj.id === selectedId;
-              return (
-                <div
-                  key={proj.id}
-                  className={`project-card ${isSelected ? 'selected' : ''} ${isActive ? 'is-active-proj' : ''}`}
-                  onClick={() => setSelectedId(proj.id)}
-                >
-                  <div className="project-card-title-row">
-                    <span className="project-card-name">{proj.name}</span>
-                    <span className={`project-pill ${isActive ? 'project-pill-active' : 'project-pill-inactive'}`}>
-                      {isActive ? 'ACTIVE' : proj.status}
+            <div role="listbox" aria-label="Projects list">
+              {projects.map((proj) => {
+                const isActive = proj.id === activeProjectId;
+                const isSelected = proj.id === selectedId;
+                return (
+                  <div
+                    key={proj.id}
+                    role="option"
+                    tabIndex={0}
+                    aria-selected={isSelected}
+                    aria-label={`${proj.name}, ${isActive ? 'Active' : proj.status}`}
+                    className={`project-card ${isSelected ? 'selected' : ''} ${isActive ? 'is-active-proj' : ''}`}
+                    onClick={() => setSelectedId(proj.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedId(proj.id);
+                      }
+                    }}
+                  >
+                    <div className="project-card-title-row">
+                      <span className="project-card-name">{proj.name}</span>
+                      <span className={`project-pill ${isActive ? 'project-pill-active' : 'project-pill-inactive'}`}>
+                        {isActive ? 'ACTIVE' : proj.status}
+                      </span>
+                    </div>
+                    <span className="project-card-root" title={proj.rootPath || 'No sub-path bound'}>
+                      📁 {proj.rootPath ? proj.rootPath : '(Unbound Root)'}
                     </span>
                   </div>
-                  <span className="project-card-root" title={proj.rootPath || 'No sub-path bound'}>
-                    📁 {proj.rootPath ? proj.rootPath : '(Unbound Root)'}
-                  </span>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
 
-        {/* Right: Project Details */}
         <div className="project-detail-column">
           {selectedProj ? (
             <>
@@ -391,6 +366,7 @@ export default function ProjectManager() {
                 <div className="project-detail-actions">
                   {selectedProj.id !== activeProjectId ? (
                     <button
+                      type="button"
                       className="project-action-btn-activate"
                       onClick={() => handleActivate(selectedProj.id)}
                     >
@@ -398,6 +374,7 @@ export default function ProjectManager() {
                     </button>
                   ) : (
                     <button
+                      type="button"
                       className="project-action-btn-close"
                       onClick={() => handleClose(selectedProj.id)}
                     >
@@ -405,23 +382,21 @@ export default function ProjectManager() {
                     </button>
                   )}
                   <button
+                    type="button"
                     className="project-action-btn-delete"
-                    onClick={() => handleDelete(selectedProj.id, selectedProj.name)}
+                    onClick={() => setDeleteTarget({ id: selectedProj.id, name: selectedProj.name })}
                   >
                     Delete
                   </button>
                 </div>
               </div>
 
-              {/* Info Cards Grid */}
               <div className="project-info-grid">
-                {/* ID Card */}
                 <div className="project-info-card">
                   <span className="project-info-card-label">Project Identifier</span>
                   <span className="project-info-card-value">{selectedProj.id}</span>
                 </div>
 
-                {/* Workspace Association Card */}
                 <div className="project-info-card">
                   <span className="project-info-card-label">Parent Workspace</span>
                   <span className="project-info-card-value" style={{ color: 'var(--accent-cyan)' }}>
@@ -429,7 +404,6 @@ export default function ProjectManager() {
                   </span>
                 </div>
 
-                {/* Host Root Path Card */}
                 <div className="project-info-card">
                   <span className="project-info-card-label">Logical Host Sub-Path</span>
                   <span className="project-info-card-value">
@@ -437,7 +411,6 @@ export default function ProjectManager() {
                   </span>
                 </div>
 
-                {/* Timeline Card */}
                 <div className="project-info-card">
                   <span className="project-info-card-label">Timeline</span>
                   <span className="project-info-card-value" style={{ fontSize: '11px' }}>
@@ -448,9 +421,8 @@ export default function ProjectManager() {
                 </div>
               </div>
 
-              {/* Tags and Metadata */}
               {selectedProj.metadata?.tags?.length > 0 && (
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                     TAGS:
                   </span>
@@ -473,101 +445,139 @@ export default function ProjectManager() {
                 </div>
               )}
 
-              {/* Security Boundary Notice */}
               <div className="project-security-banner">
-                <span style={{ fontSize: '16px' }}>🛡</span>
+                <span style={{ fontSize: '16px' }} aria-hidden="true">🛡</span>
                 <div>
                   <strong style={{ color: 'var(--text-main)', display: 'block', marginBottom: '2px' }}>
                     Security Boundary Active (Module 6)
                   </strong>
-                  A project represents a logical development unit. It inherits host-agent bindings from its parent workspace. Arbitrary filesystem access, git modifications, and process executions are strictly prohibited in Module 6.
+                  A project represents a logical development unit inheriting host-agent bindings from its parent workspace.
                 </div>
               </div>
             </>
           ) : (
             <div className="project-detail-empty">
-              <span>◲</span>
+              <span aria-hidden="true">◲</span>
               <span>Select a project from the list to view details or create a new project.</span>
             </div>
           )}
         </div>
       </div>
 
-      {/* 3. Create Modal */}
-      {showCreateModal && (
-        <div className="project-modal-overlay" onClick={() => setShowCreateModal(false)}>
-          <div className="project-modal" onClick={(e) => e.stopPropagation()}>
-            <span className="project-modal-title">Create Sentinel Project</span>
-            <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div className="project-form-group">
-                <label className="project-form-label">Project Name *</label>
-                <input
-                  type="text"
-                  required
-                  className="project-form-input"
-                  placeholder="e.g. Sentinel Core Subsystem"
-                  value={createForm.name}
-                  onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
-                />
-              </div>
-
-              <div className="project-form-group">
-                <label className="project-form-label">Local Host Sub-Path (Optional)</label>
-                <input
-                  type="text"
-                  className="project-form-input"
-                  placeholder="e.g. D:\Projects\MyProject\frontend"
-                  value={createForm.rootPath}
-                  onChange={(e) => setCreateForm({ ...createForm, rootPath: e.target.value })}
-                />
-                <span style={{ fontSize: '9px', color: 'var(--text-muted)' }}>
-                  Logical sub-path on host. Traversal sequences ('..') are prohibited.
-                </span>
-              </div>
-
-              <div className="project-form-group">
-                <label className="project-form-label">Description (Optional)</label>
-                <input
-                  type="text"
-                  className="project-form-input"
-                  placeholder="Brief note about this project"
-                  value={createForm.description}
-                  onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-                />
-              </div>
-
-              <div className="project-form-group">
-                <label className="project-form-label">Tags (comma-separated, optional)</label>
-                <input
-                  type="text"
-                  className="project-form-input"
-                  placeholder="e.g. core, frontend, api"
-                  value={createForm.tags}
-                  onChange={(e) => setCreateForm({ ...createForm, tags: e.target.value })}
-                />
-              </div>
-
-              <div className="project-modal-actions">
-                <button
-                  type="button"
-                  className="project-btn-secondary"
-                  onClick={() => setShowCreateModal(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="project-btn-primary"
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting ? 'Creating...' : 'Create Project'}
-                </button>
-              </div>
-            </form>
+      {/* 3. Create Project Modal */}
+      <ModalDialog
+        open={showCreateModal}
+        title="Create Sentinel Project"
+        titleId="proj-create-modal-title"
+        busy={isSubmitting}
+        onClose={() => {
+          setShowCreateModal(false);
+          newProjBtnRef.current?.focus?.();
+        }}
+      >
+        <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div className="project-form-group">
+            <label className="project-form-label" htmlFor="proj-create-name">Project Name *</label>
+            <input
+              id="proj-create-name"
+              ref={createNameInputRef}
+              type="text"
+              required
+              autoFocus
+              className="project-form-input"
+              placeholder="e.g. Sentinel Core Subsystem"
+              value={createForm.name}
+              onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+            />
           </div>
+
+          <div className="project-form-group">
+            <label className="project-form-label" htmlFor="proj-create-root">Local Host Sub-Path (Optional)</label>
+            <input
+              id="proj-create-root"
+              type="text"
+              className="project-form-input"
+              placeholder="e.g. D:\Projects\MyProject\frontend"
+              value={createForm.rootPath}
+              onChange={(e) => setCreateForm({ ...createForm, rootPath: e.target.value })}
+            />
+            <span style={{ fontSize: '9px', color: 'var(--text-muted)' }}>
+              Logical sub-path on host. Traversal sequences (&apos;..&apos;) are prohibited.
+            </span>
+          </div>
+
+          <div className="project-form-group">
+            <label className="project-form-label" htmlFor="proj-create-desc">Description (Optional)</label>
+            <input
+              id="proj-create-desc"
+              type="text"
+              className="project-form-input"
+              placeholder="Brief note about this project"
+              value={createForm.description}
+              onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+            />
+          </div>
+
+          <div className="project-form-group">
+            <label className="project-form-label" htmlFor="proj-create-tags">Tags (comma-separated, optional)</label>
+            <input
+              id="proj-create-tags"
+              type="text"
+              className="project-form-input"
+              placeholder="e.g. core, frontend, api"
+              value={createForm.tags}
+              onChange={(e) => setCreateForm({ ...createForm, tags: e.target.value })}
+            />
+          </div>
+
+          <div className="project-modal-actions">
+            <button
+              type="button"
+              className="project-btn-secondary"
+              disabled={isSubmitting}
+              onClick={() => setShowCreateModal(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="project-btn-primary"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Creating...' : 'Create Project'}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* 4. Delete Project Confirmation Modal */}
+      <ModalDialog
+        open={Boolean(deleteTarget)}
+        title={`Delete Project "${deleteTarget?.name || ''}"?`}
+        description="This removes the project metadata from the workspace. Local host files remain untouched."
+        busy={isDeleting}
+        onClose={() => setDeleteTarget(null)}
+        maxWidth="400px"
+      >
+        <div className="project-modal-actions">
+          <button
+            type="button"
+            className="project-btn-secondary"
+            disabled={isDeleting}
+            onClick={() => setDeleteTarget(null)}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="project-action-btn-delete"
+            disabled={isDeleting}
+            onClick={confirmDelete}
+          >
+            {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+          </button>
         </div>
-      )}
+      </ModalDialog>
     </div>
   );
 }
-

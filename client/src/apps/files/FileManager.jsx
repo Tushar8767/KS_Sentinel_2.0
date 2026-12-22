@@ -1,19 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { eventBus, EventTypes } from '../../events/eventBus';
 import { apiFetch, readJsonSafe, createLatestRequestGuard } from '../../auth/apiClient';
+import { formatBytes } from '../../utils/formatters';
 import './fileManager.css';
 
 const API_BASE = '/api';
 const DIRECTORY_PAGE_LIMIT = 100;
-
-function formatBytes(bytes) {
-  if (bytes === null || bytes === undefined) return '—';
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-}
 
 function getFileIcon(item) {
   if (item.type === 'directory') return '📁';
@@ -68,6 +60,22 @@ export default function FileManager() {
   const [filePreview, setFilePreview] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState(null);
+  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [wrapLines, setWrapLines] = useState(true);
+  const [copiedFlag, setCopiedFlag] = useState(null);
+
+  const copyText = useCallback(async (text, tag) => {
+    if (!text) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopiedFlag(tag);
+        setTimeout(() => setCopiedFlag(null), 2000);
+      }
+    } catch {
+      // Ignore clipboard denials in non-HTTPS contexts
+    }
+  }, []);
 
   // Sort State
   const [sortField, setSortField] = useState('name');
@@ -679,7 +687,7 @@ export default function FileManager() {
                         <td>
                           <span style={{ textTransform: 'capitalize' }}>{item.type}</span>
                         </td>
-                        <td className="fm-size-cell">{formatBytes(item.size)}</td>
+                        <td className="fm-size-cell">{formatBytes(item.size, '—')}</td>
                         <td className="fm-date-cell">
                           {item.modifiedAt ? new Date(item.modifiedAt).toLocaleString() : '—'}
                         </td>
@@ -692,7 +700,7 @@ export default function FileManager() {
           )}
 
           {/* Bottom File Inspection & Preview Panel */}
-          <div className="fm-preview-panel">
+          <div className={`fm-preview-panel ${previewExpanded ? 'fm-preview-expanded' : ''}`}>
             <div className="fm-preview-header">
               <div className="fm-preview-meta">
                 <span className="fm-meta-tag">Selected:</span>
@@ -700,13 +708,50 @@ export default function FileManager() {
                 {selectedItem && (
                   <>
                     <span className="fm-meta-tag">Size:</span>
-                    <span className="fm-meta-val">{formatBytes(selectedItem.size)}</span>
+                    <span className="fm-meta-val">{formatBytes(selectedItem.size, '—')}</span>
                     <span className="fm-meta-tag">Type:</span>
                     <span className="fm-meta-val">{selectedItem.type}</span>
                   </>
                 )}
               </div>
-              <div className="fm-meta-tag">Read-Only Preview</div>
+              <div className="fm-preview-actions">
+                <button
+                  type="button"
+                  className="fm-page-btn"
+                  onClick={() => copyText(directoryData.currentPath || '/', 'path')}
+                  title="Copy current sandboxed path"
+                >
+                  {copiedFlag === 'path' ? '✓ Path Copied' : 'Copy Path'}
+                </button>
+                {filePreview?.content ? (
+                  <>
+                    <button
+                      type="button"
+                      className="fm-page-btn"
+                      onClick={() => copyText(filePreview.content, 'content')}
+                      title="Copy file preview text"
+                    >
+                      {copiedFlag === 'content' ? '✓ Copied' : 'Copy Content'}
+                    </button>
+                    <button
+                      type="button"
+                      className="fm-page-btn"
+                      onClick={() => setWrapLines((v) => !v)}
+                      aria-pressed={wrapLines}
+                    >
+                      {wrapLines ? 'Wrap: On' : 'Wrap: Off'}
+                    </button>
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  className="fm-page-btn"
+                  onClick={() => setPreviewExpanded((v) => !v)}
+                  aria-pressed={previewExpanded}
+                >
+                  {previewExpanded ? '▾ Compact' : '▴ Expand'}
+                </button>
+              </div>
             </div>
 
             <div className="fm-preview-body">
@@ -718,7 +763,7 @@ export default function FileManager() {
                   <span>{previewError}</span>
                 </div>
               ) : filePreview ? (
-                <pre className="fm-code-preview">{filePreview.content}</pre>
+                <pre className={`fm-code-preview ${wrapLines ? '' : 'fm-code-nowrap'}`}>{filePreview.content}</pre>
               ) : (
                 <div className="fm-preview-placeholder">
                   Select a text or code file to inspect its content preview (up to 2 MB)

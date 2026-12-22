@@ -1,14 +1,11 @@
 /**
  * KS Sentinel 2.0 — Notification Center
- * Module 1: Web OS Shell
- *
- * Subscribes to the EventBus and displays recent shell events.
- * Future modules can publish domain events (security, agent, etc.) here.
+ * Module 1: Web OS Shell, severity indicators & security filtering in Phase 5 / P5-3
  */
 
 import React, { useState, useEffect, useRef } from 'react';
 import { eventBus } from '../events/eventBus';
-import { getEventDescription } from './notificationUtils';
+import { getEventDescription, getEventSeverity, isSecurityEvent } from './notificationUtils';
 
 const MAX_NOTIFICATIONS = 50;
 
@@ -17,8 +14,9 @@ function formatTime(ts) {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-export default function NotificationCenter({ isOpen, onClose }) {
+export default function NotificationCenter({ isOpen, onClose, onOpenApp = null }) {
   const [notifications, setNotifications] = useState([]);
+  const [filter, setFilter] = useState('all');
   const panelRef = useRef(null);
 
   useEffect(() => {
@@ -31,7 +29,6 @@ export default function NotificationCenter({ isOpen, onClose }) {
     return unsubscribe;
   }, []);
 
-  // Close on outside click (skip the TopBar toggle button so its click cleanly toggles) or Escape
   useEffect(() => {
     if (!isOpen) return;
     const handleClick = (e) => {
@@ -57,6 +54,10 @@ export default function NotificationCenter({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
+  const visibleItems = filter === 'security'
+    ? notifications.filter(isSecurityEvent)
+    : notifications;
+
   return (
     <div
       className="notification-center"
@@ -65,26 +66,62 @@ export default function NotificationCenter({ isOpen, onClose }) {
       aria-label="Event notifications"
     >
       <div className="notification-header">
-        <span>Events</span>
-        <button
-          type="button"
-          className="notification-clear-btn"
-          onClick={() => setNotifications([])}
-          aria-label="Clear notifications"
-        >
-          Clear
-        </button>
+        <span>Events ({visibleItems.length})</span>
+        <div className="notification-header-actions">
+          <button
+            type="button"
+            className={`notification-filter-btn ${filter === 'all' ? 'notification-filter-active' : ''}`}
+            onClick={() => setFilter('all')}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            className={`notification-filter-btn ${filter === 'security' ? 'notification-filter-active' : ''}`}
+            onClick={() => setFilter('security')}
+          >
+            Security
+          </button>
+          <button
+            type="button"
+            className="notification-clear-btn"
+            onClick={() => setNotifications([])}
+            aria-label="Clear notifications"
+          >
+            Clear
+          </button>
+        </div>
       </div>
       <div className="notification-list">
-        {notifications.length === 0 ? (
-          <div className="notification-empty">No recent events</div>
+        {visibleItems.length === 0 ? (
+          <div className="notification-empty">
+            {filter === 'security' ? 'No security events recorded' : 'No recent events'}
+          </div>
         ) : (
-          notifications.map((n) => (
-            <div key={n.id} className="notification-item">
-              <span className="notification-time">{formatTime(n.timestamp)}</span>
-              <span className="notification-desc">{getEventDescription(n)}</span>
-            </div>
-          ))
+          visibleItems.map((n) => {
+            const severity = getEventSeverity(n);
+            const targetApp = n.payload?.appId;
+            return (
+              <div key={n.id} className={`notification-item notification-severity-${severity}`}>
+                <span className={`notification-dot notification-dot-${severity}`} aria-hidden="true" />
+                <span className="notification-time">{formatTime(n.timestamp)}</span>
+                <span className="notification-desc">{getEventDescription(n)}</span>
+                {onOpenApp && targetApp ? (
+                  <button
+                    type="button"
+                    className="notification-open-btn"
+                    onClick={() => {
+                      onOpenApp(targetApp);
+                      onClose();
+                    }}
+                    aria-label={`Open ${targetApp}`}
+                  >
+                    Open
+                  </button>
+                ) : null}
+              </div>
+            );
+          })
         )}
       </div>
     </div>

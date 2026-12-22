@@ -10,6 +10,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch, readJsonSafe } from '../../auth/apiClient';
 import { eventBus, EventTypes } from '../../events/eventBus';
+import { AppHeader, AlertBanner, StatusBadge } from '../../ui';
 import StepUpModal from '../StepUpModal';
 import '../phase4Apps.css';
 
@@ -131,21 +132,18 @@ export default function AICenter() {
 
   return (
     <div className="p4-container">
-      <div className="p4-header">
-        <div>
-          <div className="p4-title">AI CENTER (GATEWAY PROVIDERS)</div>
-          <div className="p4-subtitle">
-            AI ≠ Authority • Proposals require Broker approval • Local Ollama: Deferred
-          </div>
-        </div>
-        <div className="p4-actions">
-          <span className={`p4-badge ${aiStatus?.configured ? 'p4-badge-ok' : 'p4-badge-warn'}`}>
+      <AppHeader
+        title="AI CENTER (GATEWAY PROVIDERS)"
+        accent="purple"
+        subtitle="AI ≠ Authority • Proposals require Broker approval • Local Ollama: Deferred"
+        actions={(
+          <StatusBadge tone={aiStatus?.configured ? 'ok' : 'warn'}>
             {aiStatus?.configured ? `${aiStatus.provider.toUpperCase()}: ${aiStatus.model}` : 'UNCONFIGURED (Set AI_API_KEY)'}
-          </span>
-        </div>
-      </div>
+          </StatusBadge>
+        )}
+      />
 
-      {error ? <div className="p4-error" role="alert">{error}</div> : null}
+      {error ? <AlertBanner tone="error" onDismiss={() => setError(null)}>{error}</AlertBanner> : null}
 
       <div className="p4-split">
         <div className="p4-panel">

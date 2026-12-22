@@ -75,12 +75,20 @@ export async function apiFetch(url, options = {}) {
  * Safely parses JSON from an HTTP response without crashing on empty/HTML error payloads.
  */
 export async function readJsonSafe(response, fallbackMessage = 'Request failed') {
-  const rawText = typeof response?.text === 'function' ? await response.text() : '';
   let data = null;
 
-  if (rawText && rawText.trim().length > 0) {
+  if (typeof response?.text === 'function') {
+    const rawText = await response.text();
+    if (rawText && rawText.trim().length > 0) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = null;
+      }
+    }
+  } else if (typeof response?.json === 'function') {
     try {
-      data = JSON.parse(rawText);
+      data = await response.json();
     } catch {
       data = null;
     }

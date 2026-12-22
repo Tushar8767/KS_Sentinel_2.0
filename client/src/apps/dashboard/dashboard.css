@@ -132,6 +132,14 @@
   border-color: rgba(0, 240, 255, 0.3);
 }
 
+.dashboard-metric-card-btn {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
 .dashboard-metric-label {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -440,4 +448,20 @@
 .telemetry-unavailable-icon {
   font-size: 18px;
   color: var(--accent-red);
+}
+
+@media (max-width: 768px) {
+  .dashboard-header-banner {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dashboard-metrics-grid {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+
+  .readiness-grid,
+  .quick-launch-grid {
+    grid-template-columns: 1fr;
+  }
 }

@@ -2,36 +2,11 @@
    KS Sentinel 2.0 — Global Styles
    Module 0: Architecture Foundation (preserved)
    Module 1: Web OS Shell (extended)
+   Phase 5 / P5-1: Imports canonical design tokens & shared UI primitives
    ================================================================ */
 
-/* === CSS Variables === */
-:root {
-  /* Module 0 — Preserved */
-  --bg-primary: #0a0d14;
-  --bg-secondary: #121824;
-  --bg-card: #161e2e;
-  --border-color: #2a364f;
-  --accent-cyan: #00f0ff;
-  --accent-green: #00ff66;
-  --text-main: #e2e8f0;
-  --text-muted: #8492a6;
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-
-  /* Module 1 — Extended */
-  --accent-purple: #a855f7;
-  --accent-red: #ff4444;
-  --bg-glass: rgba(18, 24, 36, 0.88);
-  --bg-glass-hover: rgba(30, 40, 60, 0.9);
-  --topbar-height: 40px;
-  --dock-height: 58px;
-  --window-titlebar-height: 36px;
-  --border-glow: rgba(0, 240, 255, 0.12);
-  --shadow-window: 0 8px 32px rgba(0, 0, 0, 0.5);
-  --shadow-window-focus: 0 8px 32px rgba(0, 0, 0, 0.6), 0 0 12px rgba(0, 240, 255, 0.08);
-  --transition-fast: 0.12s ease;
-  --transition-normal: 0.2s ease;
-}
+@import './styles/tokens.css';
+@import './styles/primitives.css';
 
 /* === Reset === */
 * {
@@ -172,12 +147,60 @@ body {
   font-size: 10px;
 }
 
+.topbar-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.topbar-status-btn:hover {
+  border-color: var(--border-hover);
+  background: rgba(0, 240, 255, 0.06);
+}
+
 .topbar-status-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--accent-green);
   box-shadow: 0 0 6px var(--accent-green);
+}
+
+.topbar-status-dot-offline {
+  background: var(--accent-red);
+  box-shadow: 0 0 6px var(--accent-red);
+}
+
+.topbar-status-dot-checking {
+  background: var(--accent-cyan);
+  box-shadow: 0 0 6px var(--accent-cyan);
+}
+
+.topbar-bell {
+  position: relative;
+}
+
+.topbar-bell-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent-cyan);
+  color: #041019;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
 }
 
 .topbar-status-text {
@@ -263,12 +286,36 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border-color);
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-muted);
   letter-spacing: 0.5px;
+}
+
+.notification-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.notification-filter-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.notification-filter-active {
+  color: var(--accent-cyan);
+  border-color: rgba(0, 240, 255, 0.35);
+  background: rgba(0, 240, 255, 0.08);
 }
 
 .notification-clear-btn {
@@ -303,11 +350,38 @@ body {
 
 .notification-item {
   display: flex;
+  align-items: center;
   gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid rgba(42, 54, 79, 0.4);
   font-size: 11px;
   transition: background var(--transition-fast);
+}
+
+.notification-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent-cyan);
+}
+
+.notification-dot-success { background: var(--accent-green); }
+.notification-dot-warn { background: var(--accent-amber); }
+.notification-dot-danger { background: var(--accent-red); }
+.notification-dot-info { background: var(--accent-cyan); }
+
+.notification-open-btn {
+  margin-left: auto;
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  color: var(--accent-cyan);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .notification-item:hover {
@@ -407,6 +481,19 @@ body {
   border-radius: 50%;
   background: var(--accent-cyan);
   box-shadow: 0 0 4px var(--accent-cyan);
+}
+
+.dock-indicator-minimized {
+  background: var(--accent-amber);
+  box-shadow: none;
+}
+
+.dock-divider {
+  width: 1px;
+  height: 28px;
+  background: var(--border-subtle);
+  margin: 0 4px;
+  flex-shrink: 0;
 }
 
 
@@ -663,8 +750,21 @@ body {
   transition: background var(--transition-fast);
 }
 
-.commandbar-suggestion:hover {
-  background: rgba(0, 240, 255, 0.04);
+.commandbar-suggestion:hover,
+.commandbar-suggestion-active {
+  background: rgba(0, 240, 255, 0.09);
+}
+
+.commandbar-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(8, 11, 17, 0.65);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
 }
 
 .commandbar-suggestion-icon {
@@ -1049,4 +1149,161 @@ body {
     padding: 3px 6px;
     font-size: 10px;
   }
+
+  .window-control-snap {
+    display: none;
+  }
+
+  .desktop-launcher-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ================================================================
+   DESKTOP SURFACE & ERROR BOUNDARY (Phase 5 / P5-2)
+   ================================================================ */
+.desktop-surface {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 24px;
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.desktop-surface-background {
+  pointer-events: none;
+}
+
+.desktop-home-canvas {
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.desktop-hero-card {
+  padding: 16px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--accent-cyan);
+  box-shadow: var(--shadow-window);
+}
+
+.desktop-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.desktop-hero-title {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  color: var(--accent-cyan);
+}
+
+.desktop-hero-subtitle {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.desktop-launcher-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.desktop-tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: rgba(19, 27, 41, 0.78);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
+}
+
+.desktop-tile:hover {
+  border-color: var(--border-hover);
+  background: rgba(24, 34, 52, 0.92);
+  transform: translateY(-1px);
+}
+
+.desktop-tile-icon {
+  font-size: 20px;
+  line-height: 1;
+  color: var(--accent-cyan);
+  flex-shrink: 0;
+}
+
+.desktop-tile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.desktop-tile-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.desktop-tile-desc {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.desktop-shortcut-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: rgba(13, 18, 28, 0.75);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.desktop-shortcut-strip strong {
+  color: var(--accent-cyan);
+}
+
+.window-error-boundary {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-main);
+}
+
+.window-error-title {
+  color: var(--accent-red);
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.window-error-message {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
 }

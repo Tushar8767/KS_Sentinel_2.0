@@ -7,23 +7,26 @@
  * The Window Manager and Dock read from this registry — no hardcoded app logic.
  */
 
-import Dashboard from '../apps/dashboard/Dashboard';
-import SentinelHome from '../apps/SentinelHome';
-import SystemOverview from '../apps/SystemOverview';
-import DemoApp from '../apps/DemoApp';
-import WorkspaceManager from '../apps/workspace/WorkspaceManager';
-import ProjectManager from '../apps/projects/ProjectManager';
-import FileManager from '../apps/files/FileManager';
-import PolicyBrokerCenter from '../apps/broker/PolicyBrokerCenter';
-import MachineManager from '../apps/machines/MachineManager';
-import GitCenter from '../apps/git/GitCenter';
-import AICenter from '../apps/ai/AICenter';
+import { lazy } from 'react';
+
+const Dashboard = lazy(() => import('../apps/dashboard/Dashboard'));
+const SentinelHome = lazy(() => import('../apps/SentinelHome'));
+const SystemOverview = lazy(() => import('../apps/SystemOverview'));
+const DemoApp = lazy(() => import('../apps/DemoApp'));
+const WorkspaceManager = lazy(() => import('../apps/workspace/WorkspaceManager'));
+const ProjectManager = lazy(() => import('../apps/projects/ProjectManager'));
+const FileManager = lazy(() => import('../apps/files/FileManager'));
+const PolicyBrokerCenter = lazy(() => import('../apps/broker/PolicyBrokerCenter'));
+const MachineManager = lazy(() => import('../apps/machines/MachineManager'));
+const GitCenter = lazy(() => import('../apps/git/GitCenter'));
+const AICenter = lazy(() => import('../apps/ai/AICenter'));
 
 export const appRegistry = [
   {
     id: 'file-manager',
     name: 'File Manager',
     icon: '📁',
+    group: 'workspace',
     component: FileManager,
     defaultWidth: 880,
     defaultHeight: 600,
@@ -35,6 +38,7 @@ export const appRegistry = [
     id: 'workspace-manager',
     name: 'Workspaces',
     icon: '⧉',
+    group: 'workspace',
     component: WorkspaceManager,
     defaultWidth: 800,
     defaultHeight: 540,
@@ -46,6 +50,7 @@ export const appRegistry = [
     id: 'project-manager',
     name: 'Projects',
     icon: '◲',
+    group: 'workspace',
     component: ProjectManager,
     defaultWidth: 800,
     defaultHeight: 540,
@@ -57,6 +62,7 @@ export const appRegistry = [
     id: 'dashboard',
     name: 'Dashboard',
     icon: '⊞',
+    group: 'workspace',
     component: Dashboard,
     defaultWidth: 840,
     defaultHeight: 580,
@@ -68,6 +74,7 @@ export const appRegistry = [
     id: 'broker-policy',
     name: 'Policy & Broker',
     icon: '⛨',
+    group: 'control',
     component: PolicyBrokerCenter,
     defaultWidth: 860,
     defaultHeight: 580,
@@ -79,6 +86,7 @@ export const appRegistry = [
     id: 'machine-manager',
     name: 'Machines',
     icon: '◫',
+    group: 'control',
     component: MachineManager,
     defaultWidth: 820,
     defaultHeight: 540,
@@ -90,6 +98,7 @@ export const appRegistry = [
     id: 'git-center',
     name: 'Git Center',
     icon: '⎇',
+    group: 'control',
     component: GitCenter,
     defaultWidth: 860,
     defaultHeight: 580,
@@ -101,6 +110,7 @@ export const appRegistry = [
     id: 'ai-center',
     name: 'AI Center',
     icon: '✦',
+    group: 'control',
     component: AICenter,
     defaultWidth: 840,
     defaultHeight: 560,
@@ -112,6 +122,7 @@ export const appRegistry = [
     id: 'sentinel-home',
     name: 'Sentinel Home',
     icon: '⌂',
+    group: 'system',
     component: SentinelHome,
     defaultWidth: 650,
     defaultHeight: 480,
@@ -123,17 +134,21 @@ export const appRegistry = [
     id: 'system-overview',
     name: 'System Overview',
     icon: '◎',
+    group: 'system',
+    dockHidden: true,
     component: SystemOverview,
     defaultWidth: 600,
     defaultHeight: 420,
     minWidth: 380,
     minHeight: 280,
-    description: 'System status and machine information (placeholder)',
+    description: 'System status and live host machine telemetry',
   },
   {
     id: 'demo-app',
     name: 'Demo Application',
     icon: '◈',
+    group: 'system',
+    dockHidden: true,
     component: DemoApp,
     defaultWidth: 500,
     defaultHeight: 400,

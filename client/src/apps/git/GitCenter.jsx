@@ -9,6 +9,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch, readJsonSafe } from '../../auth/apiClient';
 import { eventBus, EventTypes } from '../../events/eventBus';
+import { AppHeader, AlertBanner } from '../../ui';
 import StepUpModal from '../StepUpModal';
 import '../phase4Apps.css';
 
@@ -148,33 +149,32 @@ export default function GitCenter() {
 
   return (
     <div className="p4-container">
-      <div className="p4-header">
-        <div>
-          <div className="p4-title">CONTROLLED GIT CENTER</div>
-          <div className="p4-subtitle">
-            Host Git CLI via Agent • Mutations gated by Execution Broker &amp; Signed Grants
-          </div>
-        </div>
-        <div className="p4-actions">
-          <select
-            className="p4-select"
-            style={{ width: 'auto', minWidth: '180px' }}
-            aria-label="Select Workspace for Git"
-            value={workspaceId}
-            onChange={(e) => setWorkspaceId(e.target.value)}
-          >
-            {workspaces.map((ws) => (
-              <option key={ws.id} value={ws.id}>{ws.name}</option>
-            ))}
-          </select>
-          <button type="button" className="p4-btn" onClick={loadGitData} disabled={loading}>
-            {loading ? 'Loading...' : '↻ Refresh'}
-          </button>
-        </div>
-      </div>
+      <AppHeader
+        title="CONTROLLED GIT CENTER"
+        accent="purple"
+        subtitle="Host Git CLI via Agent • Mutations gated by Execution Broker & Signed Grants"
+        actions={(
+          <>
+            <select
+              className="p4-select"
+              style={{ width: 'auto', minWidth: '180px' }}
+              aria-label="Select Workspace for Git"
+              value={workspaceId}
+              onChange={(e) => setWorkspaceId(e.target.value)}
+            >
+              {workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>{ws.name}</option>
+              ))}
+            </select>
+            <button type="button" className="p4-btn" onClick={loadGitData} disabled={loading}>
+              {loading ? 'Loading...' : '↻ Refresh'}
+            </button>
+          </>
+        )}
+      />
 
-      {error ? <div className="p4-error" role="alert">{error}</div> : null}
-      {notice ? <div className="p4-info">{notice}</div> : null}
+      {error ? <AlertBanner tone="error" onDismiss={() => setError(null)}>{error}</AlertBanner> : null}
+      {notice ? <AlertBanner tone="info" onDismiss={() => setNotice(null)}>{notice}</AlertBanner> : null}
 
       <div className="p4-row">
         <div className="p4-tabs">

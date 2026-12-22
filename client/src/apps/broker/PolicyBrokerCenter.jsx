@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch, readJsonSafe } from '../../auth/apiClient';
 import { eventBus, EventTypes } from '../../events/eventBus';
+import { AppHeader, AlertBanner, StatusBadge } from '../../ui';
 import StepUpModal from '../StepUpModal';
 import '../phase4Apps.css';
 
@@ -103,21 +104,19 @@ export default function PolicyBrokerCenter() {
 
   return (
     <div className="p4-container">
-      <div className="p4-header">
-        <div>
-          <div className="p4-title">POLICY ENGINE & EXECUTION BROKER</div>
-          <div className="p4-subtitle">
-            Rakshak Telemetry: <span className="p4-badge p4-badge-warn">{policy?.defaultPosture || 'UNKNOWN'} (Deferred)</span>
+      <AppHeader
+        title="POLICY ENGINE & EXECUTION BROKER"
+        subtitle={
+          <>
+            Rakshak Telemetry: <StatusBadge tone="warn">{policy?.defaultPosture || 'UNKNOWN'} (Deferred)</StatusBadge>
             {' • '}AI ≠ Authority Enforced
-          </div>
-        </div>
-        <div className="p4-actions">
-          <button type="button" className="p4-btn" onClick={loadData}>↻ Refresh</button>
-        </div>
-      </div>
+          </>
+        }
+        actions={<button type="button" className="p4-btn" onClick={loadData}>↻ Refresh</button>}
+      />
 
-      {error ? <div className="p4-error" role="alert">{error}</div> : null}
-      {notice ? <div className="p4-info">{notice}</div> : null}
+      {error ? <AlertBanner tone="error" onDismiss={() => setError(null)}>{error}</AlertBanner> : null}
+      {notice ? <AlertBanner tone="info" onDismiss={() => setNotice(null)}>{notice}</AlertBanner> : null}
 
       <div className="p4-split">
         <div className="p4-panel">

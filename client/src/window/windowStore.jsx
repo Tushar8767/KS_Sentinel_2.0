@@ -9,6 +9,7 @@
 import React, { createContext, useContext, useReducer, useCallback, useRef } from 'react';
 import { getAppById } from '../registry/appRegistry';
 import { eventBus, EventTypes } from '../events/eventBus';
+import { TOPBAR_HEIGHT, getViewportDimensions, computeSnapBounds } from './windowBounds';
 
 const WindowContext = createContext(null);
 
@@ -182,6 +183,87 @@ function windowReducer(state, action) {
       };
     }
 
+    case 'SNAP_WINDOW': {
+      const { instanceId, side, viewport } = action.payload;
+      const bounds = computeSnapBounds(side, viewport || getViewportDimensions());
+      return {
+        ...state,
+        windows: state.windows.map((w) => {
+          if (w.instanceId !== instanceId) return w;
+          return {
+            ...w,
+            maximized: false,
+            minimized: false,
+            prevBounds: w.prevBounds || { x: w.x, y: w.y, width: w.width, height: w.height },
+            x: bounds.x,
+            y: bounds.y,
+            width: Math.max(bounds.width, Math.min(w.minWidth, bounds.width)),
+            height: Math.max(bounds.height, Math.min(w.minHeight, bounds.height)),
+            zIndex: state.nextZIndex,
+          };
+        }),
+        nextZIndex: state.nextZIndex + 1,
+        activeWindowId: instanceId,
+      };
+    }
+
+    case 'CASCADE_WINDOWS': {
+      const vp = action.payload?.viewport || getViewportDimensions();
+      const desktopH = Math.max(200, vp.height - TOPBAR_HEIGHT - 58);
+      let visibleIdx = 0;
+      return {
+        ...state,
+        windows: state.windows.map((w) => {
+          if (w.minimized) return w;
+          const step = (visibleIdx % 6) * 28;
+          visibleIdx += 1;
+          const app = getAppById(w.appId);
+          const width = Math.min(app?.defaultWidth || w.width, Math.max(300, vp.width - 40 - step));
+          const height = Math.min(app?.defaultHeight || w.height, Math.max(220, desktopH - 32 - step));
+          return {
+            ...w,
+            maximized: false,
+            prevBounds: null,
+            x: 24 + step,
+            y: TOPBAR_HEIGHT + 16 + step,
+            width,
+            height,
+          };
+        }),
+      };
+    }
+
+    case 'TILE_WINDOWS': {
+      const vp = action.payload?.viewport || getViewportDimensions();
+      const visible = state.windows.filter((w) => !w.minimized);
+      if (visible.length === 0) return state;
+      const desktopH = Math.max(200, vp.height - TOPBAR_HEIGHT - 58);
+      const cols = visible.length === 1 ? 1 : visible.length <= 4 ? 2 : 3;
+      const rows = Math.ceil(visible.length / cols);
+      const cellW = Math.floor(vp.width / cols);
+      const cellH = Math.floor(desktopH / rows);
+      const indexMap = new Map(visible.map((w, idx) => [w.instanceId, idx]));
+
+      return {
+        ...state,
+        windows: state.windows.map((w) => {
+          const idx = indexMap.get(w.instanceId);
+          if (idx === undefined) return w;
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          return {
+            ...w,
+            maximized: false,
+            prevBounds: null,
+            x: col * cellW,
+            y: TOPBAR_HEIGHT + row * cellH,
+            width: col === cols - 1 ? vp.width - col * cellW : cellW,
+            height: row === rows - 1 ? desktopH - row * cellH : cellH,
+          };
+        }),
+      };
+    }
+
     default:
       return state;
   }
@@ -287,6 +369,27 @@ export function useWindows() {
     [dispatch]
   );
 
+  const snapWindow = useCallback(
+    (instanceId, side, viewport) => {
+      dispatch({ type: 'SNAP_WINDOW', payload: { instanceId, side, viewport } });
+    },
+    [dispatch]
+  );
+
+  const cascadeWindows = useCallback(
+    (viewport) => {
+      dispatch({ type: 'CASCADE_WINDOWS', payload: { viewport } });
+    },
+    [dispatch]
+  );
+
+  const tileWindows = useCallback(
+    (viewport) => {
+      dispatch({ type: 'TILE_WINDOWS', payload: { viewport } });
+    },
+    [dispatch]
+  );
+
   return {
     windows: state.windows,
     activeWindowId: state.activeWindowId,
@@ -298,5 +401,8 @@ export function useWindows() {
     maximizeWindow,
     moveWindow,
     resizeWindow,
+    snapWindow,
+    cascadeWindows,
+    tileWindows,
   };
 }

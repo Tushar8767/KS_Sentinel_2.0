@@ -9,30 +9,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { telemetryStore } from '../services/telemetryStore';
-
-function formatBytes(bytes) {
-  if (!bytes || isNaN(bytes)) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let i = 0;
-  let val = Number(bytes);
-  while (val >= 1024 && i < units.length - 1) {
-    val /= 1024;
-    i++;
-  }
-  return `${val.toFixed(1)} ${units[i]}`;
-}
-
-function formatUptime(seconds) {
-  if (!seconds || isNaN(seconds)) return '0m';
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const parts = [];
-  if (days > 0) parts.push(`${days}d`);
-  if (hours > 0) parts.push(`${hours}h`);
-  parts.push(`${minutes}m`);
-  return parts.join(' ');
-}
+import { formatBytes, formatUptime } from '../utils/formatters';
 
 export default function SystemOverview() {
   const initialSnap = telemetryStore.getSnapshot();
@@ -77,17 +54,9 @@ export default function SystemOverview() {
             </span>
           )}
           <button
+            type="button"
+            className="ui-btn ui-btn-primary"
             onClick={fetchTelemetry}
-            style={{
-              background: 'rgba(0, 229, 255, 0.08)',
-              border: '1px solid rgba(0, 229, 255, 0.25)',
-              borderRadius: '4px',
-              color: 'var(--accent-cyan)',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '10px',
-              padding: '2px 8px',
-              cursor: 'pointer'
-            }}
           >
             ↻ Refresh
           </button>
