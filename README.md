@@ -84,27 +84,21 @@ npm install
 
 ### Running the Project
 
-#### Run Client & Server Concurrently
+#### 1. Start Backend & Frontend (Gateway + Web OS Client)
 ```bash
 npm run dev
 ```
+- **Frontend (Client Web OS):** `http://localhost:5173`
+- **Backend (Server Gateway):** `http://localhost:5000` (`http://localhost:5000/api/health`)
 
-#### Run Client Independently
-```bash
-npm run dev:client
-```
-Accessible at: `http://localhost:5173`
-
-#### Run Server Gateway Independently
-```bash
-npm run dev:server
-```
-API endpoint check: `http://localhost:5000/api/health`
-
-#### Run Local Sentinel Agent
+#### 2. Start Local Sentinel Agent (separate terminal)
 ```bash
 npm run agent
 ```
+
+#### Individual Services (Optional)
+- **Client only:** `npm run dev:client` (`http://localhost:5173`)
+- **Server only:** `npm run dev:server` (`http://localhost:5000/api/health`)
 
 ### Build & Production Start
 ```bash
