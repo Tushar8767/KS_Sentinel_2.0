@@ -32,24 +32,32 @@ Authorized Capabilities`}
         <h3 className="app-subheading">Module &amp; Phase Status</h3>
         <div className="app-status-grid">
           <div className="app-status-row">
-            <span className="app-status-label">Phases 0–3 — Security, WebSocket Tunnel &amp; Web OS Hardening</span>
+            <span className="app-status-label">Phases 0–5 — Security, WebSocket Tunnel, Broker &amp; Web OS Shell</span>
             <span className="app-status-value app-status-active">ACTIVE</span>
           </div>
           <div className="app-status-row">
-            <span className="app-status-label">Modules 1–7A — Shell, Dashboard, Agent, Workspaces, Projects &amp; Files</span>
+            <span className="app-status-label">Modules 1–8 — Shell, Dashboard, Agent, Workspaces, Projects, Files (7A) &amp; Git</span>
             <span className="app-status-value app-status-active">ACTIVE</span>
           </div>
           <div className="app-status-row">
-            <span className="app-status-label">P4-1 &amp; P4-2 — Policy Engine &amp; Signed Execution Broker</span>
+            <span className="app-status-label">Modules 11, 21–22, 24–27 — AI Center (Cloud), Policy, Broker &amp; Multi-Machine</span>
             <span className="app-status-value app-status-active">ACTIVE</span>
           </div>
           <div className="app-status-row">
-            <span className="app-status-label">P4-3, P4-4 &amp; P4-5 — Multi-Machine, Controlled Git &amp; AI Center</span>
+            <span className="app-status-label">Modules 14–16 — System Center, Activity Center &amp; Project Health</span>
             <span className="app-status-value app-status-active">ACTIVE</span>
           </div>
           <div className="app-status-row">
-            <span className="app-status-label">P4-6 — Rakshak Security Telemetry Integration</span>
-            <span className="app-status-value app-status-pending">DEFERRED (UNKNOWN)</span>
+            <span className="app-status-label">Module 17 — Snapshots &amp; Step-Up Recovery</span>
+            <span className="app-status-value app-status-active">ACTIVE</span>
+          </div>
+          <div className="app-status-row">
+            <span className="app-status-label">Modules 9–10, 13 — GitHub, Notes &amp; Autonomous AI Agents</span>
+            <span className="app-status-value app-status-pending">NOT IMPLEMENTED</span>
+          </div>
+          <div className="app-status-row">
+            <span className="app-status-label">Modules 18–20, 23 &amp; Ollama — Rakshak Security &amp; Local AI</span>
+            <span className="app-status-value app-status-pending">DEFERRED</span>
           </div>
         </div>
       </div>

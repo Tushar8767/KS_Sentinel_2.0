@@ -23,6 +23,7 @@ const AICenter = lazy(() => import('../apps/ai/AICenter'));
 const SystemCenter = lazy(() => import('../apps/system/SystemCenter'));
 const ActivityCenter = lazy(() => import('../apps/activity/ActivityCenter'));
 const ProjectHealth = lazy(() => import('../apps/health/ProjectHealth'));
+const SnapshotManager = lazy(() => import('../apps/snapshots/SnapshotManager'));
 
 export const appRegistry = [
   {
@@ -72,6 +73,18 @@ export const appRegistry = [
     minWidth: 480,
     minHeight: 360,
     description: 'Read-only project diagnostics (Git, dependencies, build, tests, environment, security) with AI explanation',
+  },
+  {
+    id: 'snapshot-manager',
+    name: 'Snapshots',
+    icon: '↺',
+    group: 'workspace',
+    component: SnapshotManager,
+    defaultWidth: 860,
+    defaultHeight: 580,
+    minWidth: 480,
+    minHeight: 360,
+    description: 'Pre-action recovery snapshots, live working-tree diffs, and step-up rollback verification',
   },
   {
     id: 'dashboard',
@@ -205,15 +218,36 @@ export function getAppById(id) {
 }
 
 /**
- * Search registered applications by name, id, or description.
+ * Search registered applications by name, id, or description,
+ * ranking exact/prefix/substring name & id matches ahead of description matches.
  */
 export function searchApps(query) {
   const q = query.toLowerCase().trim();
   if (!q) return [...appRegistry];
-  return appRegistry.filter(
-    (app) =>
-      app.name.toLowerCase().includes(q) ||
-      app.id.toLowerCase().includes(q) ||
-      app.description.toLowerCase().includes(q)
-  );
+
+  const scored = [];
+  for (let i = 0; i < appRegistry.length; i += 1) {
+    const app = appRegistry[i];
+    const name = app.name.toLowerCase();
+    const id = app.id.toLowerCase();
+    const desc = app.description.toLowerCase();
+
+    let rank = -1;
+    if (name === q || id === q) {
+      rank = 0;
+    } else if (name.startsWith(q) || id.startsWith(q)) {
+      rank = 1;
+    } else if (name.includes(q) || id.includes(q)) {
+      rank = 2;
+    } else if (desc.includes(q)) {
+      rank = 3;
+    }
+
+    if (rank !== -1) {
+      scored.push({ app, rank, index: i });
+    }
+  }
+
+  scored.sort((a, b) => (a.rank - b.rank) || (a.index - b.index));
+  return scored.map((entry) => entry.app);
 }

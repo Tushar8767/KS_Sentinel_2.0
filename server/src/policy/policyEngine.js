@@ -93,6 +93,42 @@ const CAPABILITY_RULES = Object.freeze({
     category: 'workspace',
     description: 'Read-only project health diagnostics (Git, dependencies, build, tests, environment, security hygiene)'
   },
+  'workspace.snapshot.list': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'workspace',
+    description: 'Read-only listing of stored project recovery snapshots'
+  },
+  'workspace.snapshot.diff': {
+    riskTier: RISK_TIERS.LOW,
+    mutation: false,
+    category: 'workspace',
+    description: 'Read-only checksum comparison between snapshot and working tree'
+  },
+  'workspace.snapshot.create': {
+    riskTier: RISK_TIERS.MEDIUM,
+    mutation: true,
+    category: 'workspace',
+    description: 'Capture bounded non-sensitive SHA-256 snapshot (requires Broker grant)'
+  },
+  'workspace.snapshot.keep': {
+    riskTier: RISK_TIERS.MEDIUM,
+    mutation: true,
+    category: 'workspace',
+    description: 'Mark snapshot verified and kept (requires Broker grant)'
+  },
+  'workspace.snapshot.delete': {
+    riskTier: RISK_TIERS.MEDIUM,
+    mutation: true,
+    category: 'workspace',
+    description: 'Delete stored recovery snapshot (requires Broker grant)'
+  },
+  'workspace.snapshot.rollback': {
+    riskTier: RISK_TIERS.HIGH,
+    mutation: true,
+    category: 'security',
+    description: 'Restore verified snapshot files back to project root (requires step-up approval)'
+  },
   'workspace.file.list': {
     riskTier: RISK_TIERS.LOW,
     mutation: false,

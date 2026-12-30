@@ -44,3 +44,6 @@ scratch/
 *.tmp
 *.tmp.*
 
+# Runtime Agent Snapshot Storage
+agent/data/
+

@@ -236,6 +236,34 @@ const activitySummaryQuerySchema = z.object({
   )
 }).strict();
 
+const SNAPSHOT_SAFE_ID_RE = /^snap_[A-Za-z0-9_-]{8,64}$/;
+
+const snapshotIdParamSchema = z.object({
+  id: z.string().trim().regex(SNAPSHOT_SAFE_ID_RE, 'Invalid snapshotId format')
+});
+
+const snapshotBaseQuerySchema = z.object({
+  workspaceId: z.string().trim().regex(SAFE_ID_RE, 'Invalid workspaceId').optional(),
+  projectId: z.string().trim().regex(SAFE_ID_RE, 'Invalid projectId').optional()
+}).strict();
+
+const snapshotCreateSchema = z.object({
+  workspaceId: z.string().trim().regex(SAFE_ID_RE, 'Invalid workspaceId').optional(),
+  projectId: z.string().trim().regex(SAFE_ID_RE, 'Invalid projectId').optional(),
+  label: z.string().trim().min(1, 'label must not be empty').max(120, 'label cannot exceed 120 characters').optional(),
+  reason: z.string().trim().max(256).optional()
+}).strict();
+
+const snapshotActionBodySchema = z.object({
+  workspaceId: z.string().trim().regex(SAFE_ID_RE, 'Invalid workspaceId').optional(),
+  projectId: z.string().trim().regex(SAFE_ID_RE, 'Invalid projectId').optional(),
+  reason: z.string().trim().max(256).optional()
+}).strict();
+
+const snapshotRollbackBodySchema = snapshotActionBodySchema.extend({
+  removeAdded: z.boolean().optional()
+}).strict();
+
 const machineEnrollSchema = z.object({
   agentId: z.string().trim().regex(AGENT_SAFE_ID_RE, 'Invalid agentId format'),
   agentName: z.string().trim().min(1).max(120).optional(),
@@ -400,6 +428,11 @@ module.exports = {
   systemListQuerySchema,
   activityQuerySchema,
   activitySummaryQuerySchema,
+  snapshotIdParamSchema,
+  snapshotBaseQuerySchema,
+  snapshotCreateSchema,
+  snapshotActionBodySchema,
+  snapshotRollbackBodySchema,
   machineEnrollSchema,
   machineRevokeSchema,
   gitBaseQuerySchema,

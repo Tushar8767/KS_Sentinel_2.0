@@ -5,8 +5,8 @@
 🔗 **[Live Demo](https://ks-sentinel-server.onrender.com/)** *(Active instance: [ks-sentinel-2-0.onrender.com](https://ks-sentinel-2-0.onrender.com/))* · **[GitHub Repository](https://github.com/Tushar8767/KS_Sentinel_2.0)**
 
 > [!IMPORTANT]
-> **Status:** Module 0 Baseline Established (Architecture Foundation)  
-> All security boundaries, repository structures, and governance documentation are locked.
+> **Status:** v2.0.0 Stable Release Baseline  
+> Phases 0–5 implemented and verified (Modules 0–8, 11, 14–17, 21–22, 24–27 core foundations) with 15 Web OS applications, outbound authenticated WebSocket Agent tunnel, Policy Engine, Execution Broker, and 237 passing automated tests.
 
 ---
 
@@ -61,6 +61,7 @@ KS_Sentinel_2.0/
 
 Comprehensive documentation is available in the [`docs/`](./docs/) directory:
 
+- [KS_SENTINEL_PRODUCT_AND_IMPLEMENTATION_SPECIFICATION.md](./KS_SENTINEL_PRODUCT_AND_IMPLEMENTATION_SPECIFICATION.md) — Complete product specification, implemented feature inventory, and security verification baseline.
 - [ARCHITECTURE.md](./docs/ARCHITECTURE.md) — System boundaries, components, execution broker, trust pipeline.
 - [MODULES.md](./docs/MODULES.md) — The locked 0–27 module roadmap.
 - [SECURITY_BOUNDARY.md](./docs/SECURITY_BOUNDARY.md) — Sandbox limits, Local Agent rationale, capability model.
@@ -99,6 +100,17 @@ Accessible at: `http://localhost:5173`
 npm run dev:server
 ```
 API endpoint check: `http://localhost:5000/api/health`
+
+#### Run Local Sentinel Agent
+```bash
+npm run agent
+```
+
+### Build & Production Start
+```bash
+npm run build
+npm start
+```
 
 ### Testing & Verification
 ```bash

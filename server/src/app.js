@@ -33,6 +33,8 @@ const { ActivityService } = require('./activity/activityService');
 const { createActivityRouter } = require('./activity/activityRoutes');
 const { ProjectHealthService } = require('./health/projectHealthService');
 const { createProjectHealthRouter } = require('./health/projectHealthRoutes');
+const { SnapshotService } = require('./snapshots/snapshotService');
+const { createSnapshotRouter } = require('./snapshots/snapshotRoutes');
 const {
   idParamSchema,
   workspaceCreateSchema,
@@ -210,6 +212,12 @@ function createApp(options = {}) {
     aiService,
     auditLogger
   });
+  const snapshotService = options.snapshotService || new SnapshotService({
+    fileService,
+    policyEngine,
+    executionBroker,
+    agentRegistry
+  });
   if (typeof agentRegistry.setAgentAuthService === 'function') {
     agentRegistry.setAgentAuthService(agentAuthService);
   }
@@ -379,6 +387,13 @@ function createApp(options = {}) {
   // --- Activity Center Routes (Module 15) ---
   app.use('/api/activity', fileLimiter);
   app.use('/api/activity', createActivityRouter(activityService, {
+    requireOperatorAuth,
+    requireCsrfSafeOrigin
+  }));
+
+  // --- Snapshots & Recovery Routes (Module 17) ---
+  app.use('/api/snapshots', fileLimiter);
+  app.use('/api/snapshots', createSnapshotRouter(snapshotService, {
     requireOperatorAuth,
     requireCsrfSafeOrigin
   }));
@@ -971,6 +986,7 @@ function createApp(options = {}) {
   app.locals.systemService = systemService;
   app.locals.activityService = activityService;
   app.locals.projectHealthService = projectHealthService;
+  app.locals.snapshotService = snapshotService;
   app.locals.auditLogger = auditLogger;
   app.locals.trustProxyFn = app.get('trust proxy fn');
   app.attachWebSocket = (httpServer, wsOptions = {}) => {

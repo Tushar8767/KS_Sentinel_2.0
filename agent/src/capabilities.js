@@ -66,6 +66,15 @@ const PROJECT_CAPABILITIES = [
   { id: 'project.health.read', name: 'Project Health Read', version: '1.0.0', description: 'Read-only project health diagnostics (Git, dependencies, build, tests, environment, security hygiene)', enabled: true }
 ];
 
+const SNAPSHOT_CAPABILITIES = [
+  { id: 'workspace.snapshot.list', name: 'Workspace Snapshot List', version: '1.0.0', description: 'List read-only host recovery snapshots for authorized workspace root', enabled: true },
+  { id: 'workspace.snapshot.diff', name: 'Workspace Snapshot Diff', version: '1.0.0', description: 'Compare stored snapshot checksums against live working tree', enabled: true },
+  { id: 'workspace.snapshot.create', name: 'Workspace Snapshot Create', version: '1.0.0', description: 'Capture non-sensitive SHA-256 recovery snapshot before high-risk actions', enabled: true },
+  { id: 'workspace.snapshot.keep', name: 'Workspace Snapshot Keep', version: '1.0.0', description: 'Mark recovery snapshot verified and kept', enabled: true },
+  { id: 'workspace.snapshot.delete', name: 'Workspace Snapshot Delete', version: '1.0.0', description: 'Remove stored recovery snapshot cleanly', enabled: true },
+  { id: 'workspace.snapshot.rollback', name: 'Workspace Snapshot Rollback', version: '1.0.0', description: 'Restore verified non-sensitive snapshot files back to authorized root', enabled: true }
+];
+
 class CapabilityRegistry {
   constructor(options = {}) {
     this.capabilities = new Map();
@@ -90,6 +99,9 @@ class CapabilityRegistry {
     }
     if (options.includeProjectCapabilities) {
       this.registerProjectCapabilities();
+    }
+    if (options.includeSnapshotCapabilities) {
+      this.registerSnapshotCapabilities();
     }
   }
 
@@ -128,6 +140,16 @@ class CapabilityRegistry {
    */
   registerProjectCapabilities() {
     for (const cap of PROJECT_CAPABILITIES) {
+      this.registerCapability(cap);
+    }
+    return this;
+  }
+
+  /**
+   * Register Module 17 Snapshot / Recovery capabilities.
+   */
+  registerSnapshotCapabilities() {
+    for (const cap of SNAPSHOT_CAPABILITIES) {
       this.registerCapability(cap);
     }
     return this;
@@ -179,5 +201,6 @@ module.exports = {
   FILE_CAPABILITIES,
   GIT_CAPABILITIES,
   SYSTEM_CAPABILITIES,
-  PROJECT_CAPABILITIES
+  PROJECT_CAPABILITIES,
+  SNAPSHOT_CAPABILITIES
 };

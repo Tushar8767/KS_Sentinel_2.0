@@ -36,6 +36,7 @@ const config = {
   agentName: process.env.AGENT_NAME || 'Local Sentinel Host Service',
   agentSecret,
   allowedWorkspaceRoots,
+  snapshotRootDir: (process.env.AGENT_SNAPSHOT_DIR || '').trim() || undefined,
   heartbeatIntervalMs: Math.max(1000, parseInt(process.env.HEARTBEAT_INTERVAL_MS, 10) || 5000),
   wsReconnectBaseMs: Math.max(50, parseInt(process.env.WS_RECONNECT_BASE_MS, 10) || 1000),
   wsReconnectMaxMs: Math.max(500, parseInt(process.env.WS_RECONNECT_MAX_MS, 10) || 30000),

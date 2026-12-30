@@ -11,6 +11,7 @@ const { executeFileCapability } = require('../filesystem/fileProvider');
 const { executeGitCapability } = require('../git/gitProvider');
 const { SystemProvider, executeSystemCapability } = require('../machine/systemProvider');
 const { executeProjectCapability } = require('../project/projectHealthProvider');
+const { executeSnapshotCapability } = require('../project/snapshotProvider');
 const { AgentHmacAuth } = require('../security/hmacAuth');
 const { GrantVerifier } = require('../security/grantVerifier');
 
@@ -27,6 +28,7 @@ class CapabilityServer {
     });
     this.capabilityExecutor = typeof options.capabilityExecutor === 'function' ? options.capabilityExecutor : null;
     this.allowedRoots = options.allowedRoots;
+    this.snapshotRootDir = options.snapshotRootDir;
     this.server = null;
     this.port = null;
     this.endpoint = null;
@@ -146,7 +148,12 @@ class CapabilityServer {
         this.grantVerifier.assertGrantForCapability(capability, params || {}, grant);
 
         let result = null;
-        if (capability.startsWith('workspace.file.')) {
+        if (capability.startsWith('workspace.snapshot.')) {
+          result = await executeSnapshotCapability(capability, params || {}, {
+            allowedRoots: this.allowedRoots,
+            snapshotRootDir: this.snapshotRootDir
+          });
+        } else if (capability.startsWith('workspace.file.')) {
           result = await executeFileCapability(capability, params, {
             allowedRoots: this.allowedRoots
           });

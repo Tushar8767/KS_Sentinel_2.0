@@ -34,7 +34,11 @@ export const EVENT_LABELS = {
   MACHINE_REVOKED: 'Machine Revoked',
   GIT_ACTION_QUEUED: 'Git Action Queued',
   GIT_ACTION_EXECUTED: 'Git Action Executed',
-  AI_CHAT_COMPLETED: 'AI Analysis Completed'
+  AI_CHAT_COMPLETED: 'AI Analysis Completed',
+  SNAPSHOT_CREATED: 'Recovery Snapshot Captured',
+  SNAPSHOT_KEPT: 'Snapshot Marked Kept',
+  SNAPSHOT_ROLLED_BACK: 'Snapshot Rolled Back',
+  SNAPSHOT_DELETED: 'Snapshot Deleted'
 };
 
 const SECURITY_EVENT_TYPES = new Set([
@@ -46,7 +50,11 @@ const SECURITY_EVENT_TYPES = new Set([
   'MACHINE_REVOKED',
   'GIT_ACTION_QUEUED',
   'GIT_ACTION_EXECUTED',
-  'AI_CHAT_COMPLETED'
+  'AI_CHAT_COMPLETED',
+  'SNAPSHOT_CREATED',
+  'SNAPSHOT_KEPT',
+  'SNAPSHOT_ROLLED_BACK',
+  'SNAPSHOT_DELETED'
 ]);
 
 export function getEventSeverity(event) {
@@ -58,13 +66,15 @@ export function getEventSeverity(event) {
   ) {
     return 'danger';
   }
-  if (type === 'POLICY_MODE_UPDATED' || type === 'GIT_ACTION_QUEUED') {
+  if (type === 'POLICY_MODE_UPDATED' || type === 'GIT_ACTION_QUEUED' || type === 'SNAPSHOT_ROLLED_BACK') {
     return 'warn';
   }
   if (
     type === 'BROKER_REQUEST_APPROVED' ||
     type === 'MACHINE_ENROLLED' ||
     type === 'GIT_ACTION_EXECUTED' ||
+    type === 'SNAPSHOT_CREATED' ||
+    type === 'SNAPSHOT_KEPT' ||
     type === 'WORKSPACE_CREATED' ||
     type === 'PROJECT_CREATED'
   ) {

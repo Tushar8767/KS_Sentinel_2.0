@@ -65,11 +65,26 @@ function scrubCredentialUrl(rawUrl) {
   }
 }
 
-function runGit(args, { cwd, timeoutMs = DEFAULT_GIT_TIMEOUT_MS, maxBuffer = 2 * 1024 * 1024 } = {}) {
+function toGitSafeDirectoryArg(dirPath) {
+  if (!dirPath || typeof dirPath !== 'string') {
+    throw new Error('Invalid safe.directory path.');
+  }
+  const normalized = path.resolve(dirPath).replace(/\\/g, '/');
+  if (!normalized || normalized === '*' || normalized.includes('\0')) {
+    throw new Error('Unsafe safe.directory value rejected.');
+  }
+  return normalized;
+}
+
+function runGit(args, { cwd, safeDirectory = null, timeoutMs = DEFAULT_GIT_TIMEOUT_MS, maxBuffer = 2 * 1024 * 1024 } = {}) {
+  const effectiveArgs = safeDirectory
+    ? ['-c', `safe.directory=${toGitSafeDirectoryArg(safeDirectory)}`, ...args]
+    : args;
+
   return new Promise((resolve, reject) => {
     execFile(
       'git',
-      args,
+      effectiveArgs,
       {
         cwd,
         shell: false,
@@ -113,9 +128,20 @@ function runGit(args, { cwd, timeoutMs = DEFAULT_GIT_TIMEOUT_MS, maxBuffer = 2 *
   });
 }
 
+function runRepoGit(repoRoot, args, options = {}) {
+  return runGit(args, {
+    ...options,
+    cwd: repoRoot,
+    safeDirectory: repoRoot
+  });
+}
+
 async function resolveAuthorizedGitRepo(rootPath, allowedRoots) {
   const realRoot = await assertRootPathAllowedAsync(rootPath, allowedRoots);
-  const { stdout } = await runGit(['rev-parse', '--show-toplevel'], { cwd: realRoot });
+  const { stdout } = await runGit(['rev-parse', '--show-toplevel'], {
+    cwd: realRoot,
+    safeDirectory: realRoot
+  });
   const topRaw = stdout.trim();
   if (!topRaw) {
     const err = new Error('Directory is not a valid Git repository.');
@@ -290,7 +316,7 @@ function parsePorcelainStatus(stdout) {
 
 async function gitStatus(params, options) {
   const { repoRoot } = await resolveAuthorizedGitRepo(params.rootPath, options.allowedRoots);
-  const { stdout } = await runGit(['status', '--porcelain=v1', '-b', '-uall'], { cwd: repoRoot });
+  const { stdout } = await runRepoGit(repoRoot, ['status', '--porcelain=v1', '-b', '-uall']);
   return {
     repoRoot,
     ...parsePorcelainStatus(stdout)
@@ -312,7 +338,7 @@ async function gitDiff(params, options) {
     args.push('--', '.', ':!.env', ':!.env.*', ':!*.env', ':!*.pem', ':!*.key');
   }
 
-  const { stdout, bufferExceeded } = await runGit(args, { cwd: repoRoot });
+  const { stdout, bufferExceeded } = await runRepoGit(repoRoot, args);
   const rawBuf = Buffer.from(stdout || '', 'utf8');
   const truncated = Boolean(bufferExceeded || rawBuf.length > MAX_DIFF_BYTES);
   const diff = truncated ? rawBuf.subarray(0, MAX_DIFF_BYTES).toString('utf8') : (stdout || '');
@@ -337,9 +363,9 @@ async function gitLog(params, options) {
 
   let stdout = '';
   try {
-    const res = await runGit(
-      ['log', `--skip=${offset}`, `-n`, String(limit), `--format=${format}`],
-      { cwd: repoRoot }
+    const res = await runRepoGit(
+      repoRoot,
+      ['log', `--skip=${offset}`, `-n`, String(limit), `--format=${format}`]
     );
     stdout = res.stdout;
   } catch (err) {
@@ -370,9 +396,9 @@ async function gitLog(params, options) {
 
 async function gitBranches(params, options) {
   const { repoRoot } = await resolveAuthorizedGitRepo(params.rootPath, options.allowedRoots);
-  const { stdout } = await runGit(
-    ['branch', '--format=%(HEAD)%09%(refname:short)%09%(objectname:short)'],
-    { cwd: repoRoot }
+  const { stdout } = await runRepoGit(
+    repoRoot,
+    ['branch', '--format=%(HEAD)%09%(refname:short)%09%(objectname:short)']
   );
   const branches = [];
   let current = null;
@@ -389,7 +415,7 @@ async function gitBranches(params, options) {
 
 async function gitRemotes(params, options) {
   const { repoRoot } = await resolveAuthorizedGitRepo(params.rootPath, options.allowedRoots);
-  const { stdout } = await runGit(['remote', '-v'], { cwd: repoRoot });
+  const { stdout } = await runRepoGit(repoRoot, ['remote', '-v']);
   const map = new Map();
 
   for (const line of stdout.split(/\r?\n/).filter(Boolean)) {
@@ -421,7 +447,7 @@ async function gitStage(params, options) {
     cleanFiles.push(await validateRepoRelativeFilePath(f, repoRoot));
   }
 
-  await runGit(['add', '--', ...cleanFiles], { cwd: repoRoot });
+  await runRepoGit(repoRoot, ['add', '--', ...cleanFiles]);
   return { repoRoot, stagedFiles: cleanFiles };
 }
 
@@ -438,7 +464,7 @@ async function gitUnstage(params, options) {
     cleanFiles.push(await validateRepoRelativeFilePath(f, repoRoot));
   }
 
-  await runGit(['reset', '-q', 'HEAD', '--', ...cleanFiles], { cwd: repoRoot });
+  await runRepoGit(repoRoot, ['reset', '-q', 'HEAD', '--', ...cleanFiles]);
   return { repoRoot, unstagedFiles: cleanFiles };
 }
 
@@ -451,7 +477,7 @@ async function gitCommit(params, options) {
     throw err;
   }
 
-  const { stdout: cachedFilesOut } = await runGit(['diff', '--cached', '--name-only'], { cwd: repoRoot });
+  const { stdout: cachedFilesOut } = await runRepoGit(repoRoot, ['diff', '--cached', '--name-only']);
   const stagedNames = cachedFilesOut.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   if (stagedNames.length === 0) {
     const err = new Error('No staged changes available to commit.');
@@ -464,8 +490,8 @@ async function gitCommit(params, options) {
     assertNotSensitivePath(name);
   }
 
-  await runGit(['commit', '-m', msg], { cwd: repoRoot });
-  const { stdout: headHash } = await runGit(['rev-parse', 'HEAD'], { cwd: repoRoot });
+  await runRepoGit(repoRoot, ['commit', '-m', msg]);
+  const { stdout: headHash } = await runRepoGit(repoRoot, ['rev-parse', 'HEAD']);
   return {
     repoRoot,
     commit: headHash.trim(),
@@ -478,9 +504,9 @@ async function gitBranchCreate(params, options) {
   const { repoRoot } = await resolveAuthorizedGitRepo(params.rootPath, options.allowedRoots);
   const branch = validateGitRefName(params.branch, 'branch');
   if (params.checkout) {
-    await runGit(['checkout', '-b', branch], { cwd: repoRoot });
+    await runRepoGit(repoRoot, ['checkout', '-b', branch]);
   } else {
-    await runGit(['branch', branch], { cwd: repoRoot });
+    await runRepoGit(repoRoot, ['branch', branch]);
   }
   return { repoRoot, branch, checkedOut: Boolean(params.checkout) };
 }
@@ -490,7 +516,7 @@ async function gitCheckout(params, options) {
   const branch = validateGitRefName(params.branch, 'branch');
 
   try {
-    await runGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: repoRoot });
+    await runRepoGit(repoRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
   } catch {
     const err = new Error(`Local branch '${branch}' does not exist.`);
     err.status = 404;
@@ -498,12 +524,12 @@ async function gitCheckout(params, options) {
     throw err;
   }
 
-  await runGit(['checkout', branch], { cwd: repoRoot });
+  await runRepoGit(repoRoot, ['checkout', branch]);
   return { repoRoot, branch };
 }
 
 async function resolveCurrentBranch(repoRoot) {
-  const { stdout } = await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot });
+  const { stdout } = await runRepoGit(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const current = stdout.trim();
   if (!current || current === 'HEAD') {
     const err = new Error('Detached HEAD cannot run remote sync without an explicit local branch.');
@@ -518,8 +544,7 @@ async function gitPull(params, options) {
   const { repoRoot } = await resolveAuthorizedGitRepo(params.rootPath, options.allowedRoots);
   const remote = validateRemoteName(params.remote);
   const branch = params.branch ? validateGitRefName(params.branch, 'branch') : await resolveCurrentBranch(repoRoot);
-  const { stdout } = await runGit(['pull', '--ff-only', remote, branch], {
-    cwd: repoRoot,
+  const { stdout } = await runRepoGit(repoRoot, ['pull', '--ff-only', remote, branch], {
     timeoutMs: NETWORK_GIT_TIMEOUT_MS
   });
   return { repoRoot, remote, branch, summary: stdout.trim() };
@@ -535,8 +560,7 @@ async function gitPush(params, options) {
   const { repoRoot } = await resolveAuthorizedGitRepo(params.rootPath, options.allowedRoots);
   const remote = validateRemoteName(params.remote);
   const branch = params.branch ? validateGitRefName(params.branch, 'branch') : await resolveCurrentBranch(repoRoot);
-  const { stdout, stderr } = await runGit(['push', remote, branch], {
-    cwd: repoRoot,
+  const { stdout, stderr } = await runRepoGit(repoRoot, ['push', remote, branch], {
     timeoutMs: NETWORK_GIT_TIMEOUT_MS
   });
   return {

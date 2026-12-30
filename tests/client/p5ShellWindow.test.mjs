@@ -16,6 +16,7 @@ import {
   DOCK_HEIGHT,
   computeSnapBounds
 } from '../../client/src/window/windowBounds.js';
+import { searchApps } from '../../client/src/registry/appRegistry.js';
 
 function createInteractiveDom() {
   class MiniNode {
@@ -251,7 +252,7 @@ test('P5-2 Shell, Window Snap/Tile Bounds, CommandBar & Accessibility', async (t
         ]);
         const { WindowProvider, useWindows, WindowManager, CommandBar, Dock, appRegistry } = mod;
 
-        assert.equal(appRegistry.length, 14);
+        assert.equal(appRegistry.length, 15);
         assert.ok(appRegistry.every((a) => ['workspace', 'control', 'system'].includes(a.group)));
 
         let winApi = null;
@@ -346,5 +347,13 @@ test('P5-2 Shell, Window Snap/Tile Bounds, CommandBar & Accessibility', async (t
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  test('searchApps ranks exact name/id matches ahead of description-only matches (System Overview)', () => {
+    const matches = searchApps('System Overview');
+    assert.ok(matches.length >= 2);
+    assert.equal(matches[0].id, 'system-overview');
+    const idMatches = searchApps('system-overview');
+    assert.equal(idMatches[0].id, 'system-overview');
   });
 });

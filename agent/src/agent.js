@@ -37,7 +37,8 @@ class LocalSentinelAgent {
       includeFileCapabilities: true,
       includeGitCapabilities: true,
       includeSystemCapabilities: true,
-      includeProjectCapabilities: true
+      includeProjectCapabilities: true,
+      includeSnapshotCapabilities: true
     });
     this.systemProvider = new SystemProvider({ identity: this.identity });
     this.capabilityServer = new CapabilityServer(
@@ -46,6 +47,7 @@ class LocalSentinelAgent {
       {
         agentSecret: this.config.agentSecret,
         allowedRoots: this.config.allowedWorkspaceRoots,
+        snapshotRootDir: this.config.snapshotRootDir,
         identity: this.identity,
         systemProvider: this.systemProvider
       }

@@ -16,6 +16,7 @@ const { executeFileCapability } = require('../filesystem/fileProvider');
 const { executeGitCapability } = require('../git/gitProvider');
 const { SystemProvider, executeSystemCapability } = require('../machine/systemProvider');
 const { executeProjectCapability } = require('../project/projectHealthProvider');
+const { executeSnapshotCapability } = require('../project/snapshotProvider');
 
 const UUID_V4_OR_HEX_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_INBOUND_WS_BYTES = 256 * 1024;
@@ -100,6 +101,7 @@ class AgentWsClient {
     this.requireWss = config.requireWss ?? (this.nodeEnv === 'production');
     this.caCertPath = config.gatewayCaCertPath || null;
     this.allowedRoots = config.allowedWorkspaceRoots;
+    this.snapshotRootDir = config.snapshotRootDir;
     this.reconnectBaseMs = Math.max(50, Number(config.wsReconnectBaseMs) || DEFAULT_RECONNECT_BASE_MS);
     this.reconnectMaxMs = Math.max(this.reconnectBaseMs, Number(config.wsReconnectMaxMs) || DEFAULT_RECONNECT_MAX_MS);
 
@@ -196,7 +198,12 @@ class AgentWsClient {
       this.grantVerifier.assertGrantForCapability(capability, params || {}, grant);
 
       let result;
-      if (capability.startsWith('workspace.file.')) {
+      if (capability.startsWith('workspace.snapshot.')) {
+        result = await executeSnapshotCapability(capability, params || {}, {
+          allowedRoots: this.allowedRoots,
+          snapshotRootDir: this.snapshotRootDir
+        });
+      } else if (capability.startsWith('workspace.file.')) {
         result = await this.fileExecutor(capability, params || {}, {
           allowedRoots: this.allowedRoots
         });

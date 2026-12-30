@@ -89,7 +89,7 @@ function classifyCategory(event, target) {
   }
   if (event === 'capability.execute') {
     if (target.startsWith('workspace.git.')) return 'git';
-    if (target.startsWith('workspace.file.') || target.startsWith('project.')) return 'workspace';
+    if (target.startsWith('workspace.file.') || target.startsWith('workspace.snapshot.') || target.startsWith('project.')) return 'workspace';
     if (target.startsWith('system.') || target === 'machine.info.read') return 'system';
     if (target.startsWith('machine.')) return 'machine';
     return 'system';

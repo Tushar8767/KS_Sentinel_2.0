@@ -29,6 +29,8 @@ const READ_ONLY_CAPABILITIES = new Set([
   'system.applications.list',
   'system.services.list',
   'project.health.read',
+  'workspace.snapshot.list',
+  'workspace.snapshot.diff',
   'workspace.file.list',
   'workspace.file.stat',
   'workspace.file.read',
