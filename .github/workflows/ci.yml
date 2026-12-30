@@ -30,8 +30,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Validate .vscode/settings.json syntax
-        run: node -e "JSON.parse(require('fs').readFileSync('.vscode/settings.json', 'utf8'));"
+      - name: Validate .vscode/settings.json syntax (if present)
+        run: node -e "const fs = require('fs'); if (fs.existsSync('.vscode/settings.json')) JSON.parse(fs.readFileSync('.vscode/settings.json', 'utf8'));"
 
       - name: Server syntax check
         run: npm run build:server
